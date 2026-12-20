@@ -16,7 +16,7 @@ enable_language(C)
 # Touch gesture state needs neither the DSP nor a GUI/display server.
 add_executable(EqPinchTests ui/eq_pinch_tests.cpp)
 target_include_directories(EqPinchTests PRIVATE ../plugin/ui)
-add_test(NAME EqPinchTests COMMAND EqPinchTests)
+add_test(NAME EqPinchTests COMMAND $<TARGET_FILE:EqPinchTests>)
 
 juce_add_console_app(DspTests PRODUCT_NAME "DspTests")
 
