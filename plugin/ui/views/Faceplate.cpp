@@ -21,7 +21,7 @@ constexpr int kGroupGap = 10;  // knob ↔ companion within a group
 constexpr int kToneGap = 24;   // between the three tone knobs
 // Gate ↔ Pitch inside the effects cluster: the tone stack's knob spacing,
 // so the two read as one group against the wider peer gap.
-constexpr int kEffectsGap = kToneGap;
+constexpr int kEffectsGap = 14;  // tighter: the cluster now holds up to five groups
 // Chrome boxes in a bottom-aligned row sit on the secondary-knob centreline.
 constexpr int kChromeLift = theme::faceplateChromeLift(theme::kKnobSizeSecondary);
 
@@ -226,6 +226,9 @@ Faceplate::Faceplate(Services& services)
              primaryKnob("Input", scales::gainDb(), 0.5f, help::Key::inputLevel)),
       inputMode_(std::make_unique<InputModeButton>(services)),
       gate_(services),
+      bassComp_(services),
+      bassDrive_(services),
+      bassPreamp_(services),
       pitch_(services),
       gateEnabled_(services.backend, "gateEnabled"),
       pitchEnabled_(services.backend, "pitchEnabled"),
@@ -254,6 +257,9 @@ Faceplate::Faceplate(Services& services)
   // The effects start hidden; syncFlags shows what the view settings and
   // the power switches ask for.
   addChildComponent(gate_);
+  addAndMakeVisible(bassComp_);
+  addAndMakeVisible(bassDrive_);
+  addAndMakeVisible(bassPreamp_);
   addChildComponent(pitch_);
 
   // Powered-off section: knobs + labels dim and go inert; the power button
@@ -281,7 +287,9 @@ Faceplate::Faceplate(Services& services)
   // primary knobs ahead of everything else.)
   int order = 1;
   for (juce::Component* peer : std::initializer_list<juce::Component*>{
-           &inputSection_, &gate_, &pitch_, &toneSection_, &imageDim_, &outputSection_})
+           &inputSection_, &gate_, &bassComp_, &bassDrive_, &bassPreamp_, &pitch_, &toneSection_,
+           &imageDim_,
+           &outputSection_})
     peer->setExplicitFocusOrder(order++);
   input_.setExplicitFocusOrder(1);
   inputMode_->setExplicitFocusOrder(2);
@@ -390,12 +398,17 @@ void Faceplate::resized() {
   // cluster leaves the row and four peers spread).
   const int inputW = primary + (inputMode_->isVisible() ? kGroupGap + inputMode_->getWidth() : 0);
   const bool gate = gate_.isVisible(), pitch = pitch_.isVisible();
-  const int effectsW =
-      (gate ? GateGroup::kWidth : 0) + (gate && pitch ? kEffectsGap : 0) + (pitch ? PitchGroup::kWidth : 0);
+  // The bass pre-stage groups always show, so the cluster always exists:
+  // [Gate] Comp Drive [Pitch], spaced like the tone stack's knobs.
+  const int effectsCount = (gate ? 1 : 0) + 3 + (pitch ? 1 : 0);
+  const int effectsW = (gate ? GateGroup::kWidth : 0) + BassCompGroup::kWidth +
+                       BassDriveGroup::kWidth + BassPreampGroup::kWidth +
+                       (pitch ? PitchGroup::kWidth : 0) +
+                       (effectsCount - 1) * kEffectsGap;
   const int toneW = 3 * primary + 2 * kToneGap + kGroupGap + box;
   const int imageW = StereoImageGroup::kWidth;
   const int outputW = box + kGroupGap + secondary + kGroupGap + primary;
-  const int peers = 4 + (effectsW > 0 ? 1 : 0);
+  const int peers = 5;  // input, effects cluster, tone, image, output
   const float gap =
       (content.getWidth() - (inputW + effectsW + toneW + imageW + outputW)) / static_cast<float>(peers - 1);
 
@@ -407,16 +420,23 @@ void Faceplate::resized() {
   inputMode_->setTopLeftPosition(at(x) + primary + kGroupGap, chromeY);
   x += inputW + gap;
 
-  // Effects: Gate + power (+ deck), Pitch + power (+ deck)
+  // Effects: [Gate] Comp Drive [Pitch], each knob + power (+ deck)
   if (gate) {
     gate_.setTopLeftPosition(at(x), knobY(secondary));
-    x += GateGroup::kWidth + (pitch ? kEffectsGap : 0);
+    x += GateGroup::kWidth + kEffectsGap;
   }
+  bassComp_.setTopLeftPosition(at(x), knobY(secondary));
+  x += BassCompGroup::kWidth + kEffectsGap;
+  bassDrive_.setTopLeftPosition(at(x), knobY(secondary));
+  x += BassDriveGroup::kWidth + kEffectsGap;
+  bassPreamp_.setTopLeftPosition(at(x), knobY(secondary));
+  x += BassPreampGroup::kWidth;
   if (pitch) {
+    x += kEffectsGap;
     pitch_.setTopLeftPosition(at(x), knobY(secondary));
     x += PitchGroup::kWidth;
   }
-  if (effectsW > 0) x += gap;
+  x += gap;
 
   // Bass / Middle / Treble + power
   toneDim_.setBounds(at(x), knobY(primary), 3 * primary + 2 * kToneGap, Knob::heightFor(primary));

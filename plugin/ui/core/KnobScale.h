@@ -212,5 +212,65 @@ inline const KnobScale& pan(bool left) {
   return left ? leftScale : rightScale;
 }
 
+// Bass pre-stage (BassPreStage.h). These mirror the APVTS ranges in
+// Processor.cpp (real units): threshold/makeup/level linear, ratio and
+// attack/release on log maps like the gate deck's.
+inline const KnobScale& compThresholdDb() {
+  static const KnobScale s = linear(-48, 0, "dB", 0);
+  return s;
+}
+inline const KnobScale& compRatio() {
+  static const KnobScale s = [] {
+    KnobScale c;
+    const auto r = [](double n) { return std::pow(20.0, n); };
+    c.toDisplay = r;
+    c.fromDisplay = [](double d) { return std::log(d) / std::log(20.0); };
+    c.format = [r](double n) { return labels::toFixed(r(n), 1) + ":1"; };
+    c.editText = [r](double n) { return labels::toFixed(r(n), 1); };
+    return c;
+  }();
+  return s;
+}
+inline const KnobScale& compAttackMs() {
+  static const KnobScale s = make([](double n) { return 0.1 * std::pow(1000.0, n); },
+                                  [](double d) { return std::log(d / 0.1) / std::log(1000.0); },
+                                  "ms", 0);
+  return s;
+}
+inline const KnobScale& compReleaseMs() {
+  static const KnobScale s = make([](double n) { return 20.0 * std::pow(50.0, n); },
+                                  [](double d) { return std::log(d / 20.0) / std::log(50.0); },
+                                  "ms", 0);
+  return s;
+}
+inline const KnobScale& compMakeupDb() {
+  static const KnobScale s = linear(0, 24, "dB", 1);
+  return s;
+}
+// Drive amount and tone share the 0..10 knob span.
+inline const KnobScale& driveAmt() {
+  static const KnobScale s = linear(0, 10, {}, 1);
+  return s;
+}
+inline const KnobScale& driveBoostDb() {
+  static const KnobScale s = linear(0, 31, "dB", 1);
+  return s;
+}
+// Preamp EQ: Bass/Treble +/-18 dB, Mid +/-17 dB, Mid Freq 180-1000 Hz log.
+inline const KnobScale& preampEqDb() {
+  static const KnobScale s = linear(-18, 18, "dB", 1);
+  return s;
+}
+inline const KnobScale& preampMidDb() {
+  static const KnobScale s = linear(-17, 17, "dB", 1);
+  return s;
+}
+inline const KnobScale& preampMidFreqHz() {
+  static const KnobScale s = make(
+      [](double n) { return 180.0 * std::pow(1000.0 / 180.0, n); },
+      [](double d) { return std::log(d / 180.0) / std::log(1000.0 / 180.0); }, "Hz", 0);
+  return s;
+}
+
 }  // namespace scales
 }  // namespace t3k::ui

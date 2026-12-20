@@ -1,0 +1,587 @@
+#pragma once
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <array>
+#include <cmath>
+
+/**
+ * Bass pre-stage ("estacao de baixo", phase 1): a compressor and a drive
+ * that sit in the input stage, after the noise gate / pitch shift and
+ * before the TONE3000 NAM/IR chain, so the amp capture receives an already
+ * controlled, optionally saturated bass signal -- the order a bassist
+ * would run pedals into an amp.
+ *
+ * Both effects are header-only, allocation-free in process(), stereo-linked
+ * where it matters (the compressor detector reads the louder channel so
+ * the image never pumps sideways), and every user parameter is smoothed
+ * per sample (~10 ms one-pole) so knob moves and host automation never
+ * click or zipper. Bypass is the processor's job: when an effect is off
+ * it is simply not called, which keeps a fresh default chain bit-exact
+ * (both effects default to off for exactly that reason; their knob
+ * defaults are musical the moment they are switched on).
+ *
+ * Threading, like NoiseGate: prepare()/reset() from prepareToPlay,
+ * setParams() and process() from the audio thread.
+ */
+
+namespace basspre {
+
+inline float onePoleCoeff(float ms, double sampleRate) {
+  if (ms <= 0.0f || sampleRate <= 0.0)
+    return 1.0f;
+  return 1.0f - std::exp(-1.0f / (0.001f * ms * static_cast<float>(sampleRate)));
+}
+
+// Per-sample parameter smoother: glides `current` toward `target`.
+struct Smoothed {
+  float current = 0.0f;
+  float target = 0.0f;
+  void snap(float v) { current = target = v; }
+  float next(float coeff) {
+    current += coeff * (target - current);
+    return current;
+  }
+};
+
+}  // namespace basspre
+
+/**
+ * Feed-forward compressor voiced for bass: soft knee (6 dB), a peak
+ * detector whose attack/release are the user controls, makeup gain on the
+ * wet path only, and a parallel mix (New York compression: crush the wet,
+ * blend the dry attack back in). Defaults (threshold -18 dB, 3:1, 20 ms
+ * attack so the finger/pick transient survives, 180 ms release, +2 dB
+ * makeup, 85% mix) are a gentle "always-on" bass leveller, not a limiter.
+ */
+class BassCompressor {
+public:
+  static constexpr int kMaxChannels = 2;
+  static constexpr float kKneeDb = 6.0f;
+
+  struct Params {
+    float thresholdDb = -18.0f;
+    float ratio = 3.0f;
+    float attackMs = 20.0f;
+    float releaseMs = 180.0f;
+    float makeupDb = 2.0f;
+    float mix = 0.85f;  // 0 = dry, 1 = fully compressed
+  };
+
+  void prepare(double newSampleRate) {
+    sampleRate = newSampleRate;
+    paramCoeff = basspre::onePoleCoeff(10.0f, sampleRate);
+    snapParams();
+    paramsPrimed = false;
+    reset();
+  }
+
+  void reset() { envelope = 0.0f; }
+
+  /** Audio thread, once per block. Values become smoothing targets. */
+  void setParams(const Params& p) {
+    threshold.target = p.thresholdDb;
+    ratio.target = juce::jmax(1.0f, p.ratio);
+    makeupDb.target = p.makeupDb;
+    mix.target = juce::jlimit(0.0f, 1.0f, p.mix);
+    // Attack/release shape the detector directly; recompute the
+    // coefficients only when they actually move.
+    if (p.attackMs != attackMs) {
+      attackMs = p.attackMs;
+      attackCoeff = basspre::onePoleCoeff(attackMs, sampleRate);
+    }
+    if (p.releaseMs != releaseMs) {
+      releaseMs = p.releaseMs;
+      releaseCoeff = basspre::onePoleCoeff(releaseMs, sampleRate);
+    }
+    if (!paramsPrimed) {  // first set after prepare: land exactly, no glide
+      snapParams();
+      paramsPrimed = true;
+    }
+  }
+
+  /** Audio thread. Compresses up to kMaxChannels in place, linked. */
+  void process(juce::AudioBuffer<float>& buffer) {
+    const int numChannels = juce::jmin(buffer.getNumChannels(), kMaxChannels);
+    const int numSamples = buffer.getNumSamples();
+    float* data[kMaxChannels] = {nullptr, nullptr};
+    for (int ch = 0; ch < numChannels; ++ch)
+      data[ch] = buffer.getWritePointer(ch);
+
+    for (int i = 0; i < numSamples; ++i) {
+      // Linked peak detector: the louder channel drives both gains.
+      float peak = 0.0f;
+      for (int ch = 0; ch < numChannels; ++ch)
+        peak = juce::jmax(peak, std::abs(data[ch][i]));
+      envelope += (peak > envelope ? attackCoeff : releaseCoeff) * (peak - envelope);
+
+      const float thr = threshold.next(paramCoeff);
+      const float rat = ratio.next(paramCoeff);
+      const float makeup = juce::Decibels::decibelsToGain(makeupDb.next(paramCoeff));
+      const float wetMix = mix.next(paramCoeff);
+
+      // Gain computer with a soft knee, in dB.
+      const float envDb = juce::Decibels::gainToDecibels(juce::jmax(envelope, 1.0e-6f));
+      const float over = envDb - thr;
+      float grDb = 0.0f;  // gain reduction, <= 0
+      if (over > kKneeDb * 0.5f) {
+        grDb = over * (1.0f / rat - 1.0f);
+      } else if (over > -kKneeDb * 0.5f) {
+        const float t = over + kKneeDb * 0.5f;
+        grDb = (1.0f / rat - 1.0f) * t * t / (2.0f * kKneeDb);
+      }
+      const float wetGain = juce::Decibels::decibelsToGain(grDb) * makeup;
+
+      for (int ch = 0; ch < numChannels; ++ch) {
+        const float dry = data[ch][i];
+        data[ch][i] = dry * (1.0f - wetMix) + dry * wetGain * wetMix;
+      }
+    }
+  }
+
+private:
+  void snapParams() {
+    threshold.snap(threshold.target);
+    ratio.snap(ratio.target);
+    makeupDb.snap(makeupDb.target);
+    mix.snap(mix.target);
+    attackCoeff = basspre::onePoleCoeff(attackMs, sampleRate);
+    releaseCoeff = basspre::onePoleCoeff(releaseMs, sampleRate);
+  }
+
+  double sampleRate = 48000.0;
+  float paramCoeff = 0.01f;
+  float attackMs = 20.0f, releaseMs = 180.0f;
+  float attackCoeff = 0.01f, releaseCoeff = 0.001f;
+  float envelope = 0.0f;
+  bool paramsPrimed = false;
+
+  basspre::Smoothed threshold{-18.0f, -18.0f};
+  basspre::Smoothed ratio{3.0f, 3.0f};
+  basspre::Smoothed makeupDb{2.0f, 2.0f};
+  basspre::Smoothed mix{0.85f, 0.85f};
+};
+
+/**
+ * Bass drive in the Schaffer-Vega tradition (the architecture Matheus
+ * asked to reference: an optical limiter, an EQ "expander", harmonic
+ * clipping and a clean boost, as in the classic bass pedal of that
+ * lineage -- the block itself carries no trademark name).
+ *
+ * Three knobs mirror the pedal, plus our parallel Mix:
+ *  - Gain: harmonic clipping voiced for the low-mids. A peaking emphasis
+ *    around 350 Hz before the clipper (partially undone after it) makes
+ *    the saturation grow where bass punch lives instead of fizzing on
+ *    top; the clipper itself is a mildly asymmetric tanh (even harmonics,
+ *    amp-like) with first-order ADAA anti-aliasing instead of
+ *    oversampling (no latency worth reporting).
+ *  - Boost: clean output gain, 0..+31 dB, to push the amp capture that
+ *    follows. Defaults to 0 dB: the full boost is there when asked for,
+ *    never by surprise.
+ *  - Limiter: an optical-style limiter BEFORE the clipping, so peaks are
+ *    tamed naturally and the clipper sees a controlled signal. Opto
+ *    character comes from the release: program-dependent, slower after
+ *    sustained loud playing, faster after isolated peaks, so it breathes
+ *    instead of pumping.
+ *  - Mix (our extra): parallel dry blend, default 80%. On top of that the
+ *    saturated path is high-passed and the clean lows below ~120 Hz are
+ *    always summed back in, so the fundamental stays firm at any Gain.
+ *
+ * Internal order: input -> opto limiter -> split (clean lows / saturated
+ * path) -> low-mid emphasis -> Gain clipping -> partial de-emphasis ->
+ * + clean lows -> Mix blend with dry -> Boost -> out.
+ */
+class BassDrive {
+public:
+  static constexpr int kMaxChannels = 2;
+
+  struct Params {
+    float gain = 3.0f;      // 0..10 knob: clipping amount
+    float boostDb = 0.0f;   // 0..+31 dB clean output boost
+    float limiter = 4.0f;   // 0..10 knob: opto limiter amount (0 = off)
+    float mix = 0.8f;       // 0 = dry, 1 = fully driven
+  };
+
+  void prepare(double newSampleRate) {
+    sampleRate = newSampleRate;
+    paramCoeff = basspre::onePoleCoeff(10.0f, sampleRate);
+    hpCoeff = onePoleHz(80.0f);
+    lowCoeff = onePoleHz(120.0f);
+    // Opto detector: ~3 ms attack; release is program-dependent (see
+    // process), between these two time constants.
+    limAttackCoeff = basspre::onePoleCoeff(3.0f, sampleRate);
+    limReleaseFastCoeff = basspre::onePoleCoeff(80.0f, sampleRate);
+    limReleaseSlowCoeff = basspre::onePoleCoeff(600.0f, sampleRate);
+    gainAmt.snap(gainAmt.target);
+    boostDb.snap(boostDb.target);
+    limiterAmt.snap(limiterAmt.target);
+    mix.snap(mix.target);
+    paramsPrimed = false;
+    updateEq();
+    reset();
+  }
+
+  void reset() {
+    for (auto& c : channels)
+      c = {};
+    limEnvelope = 0.0f;
+    limGain = 1.0f;
+    limSustain = 0.0f;
+  }
+
+  /** Audio thread, once per block. Values become smoothing targets. */
+  void setParams(const Params& p) {
+    gainAmt.target = juce::jlimit(0.0f, 10.0f, p.gain);
+    boostDb.target = juce::jlimit(0.0f, 31.0f, p.boostDb);
+    limiterAmt.target = juce::jlimit(0.0f, 10.0f, p.limiter);
+    mix.target = juce::jlimit(0.0f, 1.0f, p.mix);
+    if (!paramsPrimed) {
+      gainAmt.snap(gainAmt.target);
+      boostDb.snap(boostDb.target);
+      limiterAmt.snap(limiterAmt.target);
+      mix.snap(mix.target);
+      paramsPrimed = true;
+    }
+  }
+
+  /** Audio thread. Drives up to kMaxChannels in place. */
+  void process(juce::AudioBuffer<float>& buffer) {
+    const int numChannels = juce::jmin(buffer.getNumChannels(), kMaxChannels);
+    const int numSamples = buffer.getNumSamples();
+    float* data[kMaxChannels] = {nullptr, nullptr};
+    for (int ch = 0; ch < numChannels; ++ch)
+      data[ch] = buffer.getWritePointer(ch);
+
+    for (int i = 0; i < numSamples; ++i) {
+      const float gainKnob = gainAmt.next(paramCoeff);
+      const float clipGain = std::exp(gainKnob * 0.37f);  // 1x..~40x
+      const float boost = juce::Decibels::decibelsToGain(boostDb.next(paramCoeff));
+      const float limAmt = limiterAmt.next(paramCoeff) * 0.1f;  // 0..1
+      const float wetMix = mix.next(paramCoeff);
+
+      // --- Optical limiter (linked detector, before everything) ---
+      float peak = 0.0f;
+      for (int ch = 0; ch < numChannels; ++ch)
+        peak = juce::jmax(peak, std::abs(data[ch][i]));
+      // Program-dependent release: sustained level above threshold charges
+      // limSustain, which stretches the release toward the slow constant
+      // (the opto cell "remembers" loud passages).
+      const float threshold = juce::Decibels::decibelsToGain(-14.0f + 6.0f * limAmt);
+      limSustain += 0.0005f * ((peak > threshold ? 1.0f : 0.0f) - limSustain);
+      const float releaseCoeff =
+          limReleaseFastCoeff + limSustain * (limReleaseSlowCoeff - limReleaseFastCoeff);
+      limEnvelope += (peak > limEnvelope ? limAttackCoeff : releaseCoeff) * (peak - limEnvelope);
+      float targetGain = 1.0f;
+      if (limAmt > 0.001f && limEnvelope > threshold) {
+        // Soft, deep ratio scaled by the knob: full amount is a limiter,
+        // half amount only rounds the peaks.
+        const float overDb = juce::Decibels::gainToDecibels(limEnvelope / threshold);
+        targetGain = juce::Decibels::decibelsToGain(-overDb * 0.9f * limAmt);
+      }
+      // The gain itself glides (opto cells never switch), attack a little
+      // faster than release.
+      limGain += (targetGain < limGain ? limAttackCoeff : releaseCoeff) * (targetGain - limGain);
+
+      for (int ch = 0; ch < numChannels; ++ch) {
+        auto& c = channels[static_cast<size_t>(ch)];
+        const float dry = data[ch][i];
+        const float limited = dry * limGain;
+
+        // Split: clean lows always survive; the saturated path is
+        // high-passed so the fundamental never turns to mud.
+        c.lowState += lowCoeff * (limited - c.lowState);
+        const float cleanLows = c.lowState;
+        c.hpState += hpCoeff * (limited - c.hpState);
+        float sat = limited - c.hpState;
+
+        // Low-mid emphasis -> asymmetric clipping -> partial de-emphasis.
+        sat = c.preEq.process(sat, preEqCoeffs);
+        sat = adaaTanh(c, sat * clipGain) / std::sqrt(clipGain);
+        sat = c.postEq.process(sat, postEqCoeffs);
+
+        const float wet = sat + cleanLows * 0.9f;
+        data[ch][i] = (dry * (1.0f - wetMix) + wet * wetMix) * boost;
+      }
+    }
+  }
+
+private:
+  struct Biquad {
+    float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    float process(float x, const std::array<float, 5>& c) {
+      const float y = c[0] * x + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y;
+      return y;
+    }
+  };
+  struct Channel {
+    float hpState = 0.0f;
+    float lowState = 0.0f;
+    float prevDriven = 0.0f;
+    float prevLogCosh = 0.0f;
+    Biquad preEq, postEq;
+  };
+
+  float onePoleHz(float hz) const {
+    return 1.0f - std::exp(-juce::MathConstants<float>::twoPi * hz /
+                           static_cast<float>(sampleRate));
+  }
+
+  // RBJ peaking coefficients, normalised (b0,b1,b2,a1,a2).
+  std::array<float, 5> peaking(float freq, float q, float gainDb) const {
+    const float a = std::pow(10.0f, gainDb / 40.0f);
+    const float w = juce::MathConstants<float>::twoPi * freq / static_cast<float>(sampleRate);
+    const float alpha = std::sin(w) / (2.0f * q);
+    const float cosw = std::cos(w);
+    const float a0 = 1.0f + alpha / a;
+    return {(1.0f + alpha * a) / a0, -2.0f * cosw / a0, (1.0f - alpha * a) / a0,
+            -2.0f * cosw / a0, (1.0f - alpha / a) / a0};
+  }
+
+  void updateEq() {
+    preEqCoeffs = peaking(350.0f, 0.9f, 4.0f);
+    postEqCoeffs = peaking(350.0f, 0.9f, -2.0f);
+  }
+
+  static float logCosh(float x) {
+    const float ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0f * ax)) - 0.6931471805599453f;
+  }
+
+  // Asymmetric tanh via ADAA: tanh(x + bias) - tanh(bias), normalised so
+  // full-scale stays ~full-scale. The bias adds even harmonics.
+  static float adaaTanh(Channel& c, float x) {
+    constexpr float bias = 0.15f;
+    const float shifted = x + bias;
+    const float lc = logCosh(shifted);
+    const float dx = shifted - c.prevDriven;
+    float y;
+    if (std::abs(dx) < 1.0e-4f)
+      y = std::tanh(0.5f * (shifted + c.prevDriven));
+    else
+      y = (lc - c.prevLogCosh) / dx;
+    c.prevDriven = shifted;
+    c.prevLogCosh = lc;
+    return (y - std::tanh(bias)) * 1.05f;
+  }
+
+  double sampleRate = 48000.0;
+  float paramCoeff = 0.01f;
+  float hpCoeff = 0.01f, lowCoeff = 0.01f;
+  float limAttackCoeff = 0.01f, limReleaseFastCoeff = 0.001f, limReleaseSlowCoeff = 0.0001f;
+  float limEnvelope = 0.0f, limGain = 1.0f, limSustain = 0.0f;
+  std::array<float, 5> preEqCoeffs{1, 0, 0, 0, 0}, postEqCoeffs{1, 0, 0, 0, 0};
+  std::array<Channel, kMaxChannels> channels;
+  bool paramsPrimed = false;
+
+  basspre::Smoothed gainAmt{3.0f, 3.0f};
+  basspre::Smoothed boostDb{0.0f, 0.0f};
+  basspre::Smoothed limiterAmt{4.0f, 4.0f};
+  basspre::Smoothed mix{0.8f, 0.8f};
+};
+
+/**
+ * Bass preamp in the Aguilar OBP-3 tradition (the architecture Matheus
+ * asked to reference: a warm 3-band EQ with a semi-parametric mid and an
+ * adaptive-gain mode -- the block itself carries no trademark name).
+ *
+ * Controls mirror the pedal: Gain (input sensitivity, noon = unity),
+ * Bass +/-18 dB low shelf at 40 Hz, Mid +/-17 dB peaking with Mid Freq
+ * swept 180 Hz..1 kHz, Treble +/-18 dB high shelf at 4 kHz, Master
+ * (noon = unity), and AGS (adaptive gain shaping).
+ *
+ * AGS curve as implemented (interpolating the manual's three zones by
+ * Gain position): extra clean boost rises 0 -> +12 dB across the low
+ * third of the Gain knob, +12 -> +15 dB through the middle (with a
+ * growing touch of soft saturation, the "growl"), and +15 -> +16 dB to
+ * maximum (warm saturation). Simultaneously the low end firms up: a
+ * high-pass before the EQ sweeps 25 -> 85 Hz and a gentle 40 Hz shelf
+ * trim reaches -3 dB at full Gain, so boosted lows stay controlled.
+ * AGS defaults off and the preamp defaults off: with AGS on, expect a
+ * big level jump into the amp -- that is the pedal's point, but it is
+ * never the surprise default.
+ *
+ * EQ coefficients are recomputed once per block from block-smoothed
+ * parameter values; biquad state is continuous, so knob moves and
+ * automation do not click or zipper.
+ *
+ * Order: Gain (+AGS boost/saturation/low-tightening) -> Bass/Mid/Treble
+ * EQ -> Master -> out.
+ */
+class BassPreamp {
+public:
+  static constexpr int kMaxChannels = 2;
+
+  struct Params {
+    float gain = 5.0f;       // 0..10 knob, 5 = unity
+    float bassDb = 0.0f;     // +/-18 dB @ 40 Hz shelf
+    float midDb = 0.0f;      // +/-17 dB peaking
+    float midFreq = 400.0f;  // 180..1000 Hz
+    float trebleDb = 0.0f;   // +/-18 dB @ 4 kHz shelf
+    float master = 5.0f;     // 0..10 knob, 5 = unity
+    bool ags = false;
+  };
+
+  void prepare(double newSampleRate) {
+    sampleRate = newSampleRate;
+    blockCoeff = basspre::onePoleCoeff(30.0f, sampleRate);  // per-sample base
+    snapAll();
+    paramsPrimed = false;
+    reset();
+  }
+
+  void reset() {
+    for (auto& c : channels)
+      c = {};
+  }
+
+  /** Audio thread, once per block. Values become smoothing targets. */
+  void setParams(const Params& p) {
+    gain.target = juce::jlimit(0.0f, 10.0f, p.gain);
+    bassDb.target = juce::jlimit(-18.0f, 18.0f, p.bassDb);
+    midDb.target = juce::jlimit(-17.0f, 17.0f, p.midDb);
+    midFreq.target = juce::jlimit(180.0f, 1000.0f, p.midFreq);
+    trebleDb.target = juce::jlimit(-18.0f, 18.0f, p.trebleDb);
+    master.target = juce::jlimit(0.0f, 10.0f, p.master);
+    agsOn = p.ags;
+    if (!paramsPrimed) {
+      snapAll();
+      paramsPrimed = true;
+    }
+  }
+
+  /** Audio thread. Processes up to kMaxChannels in place. */
+  void process(juce::AudioBuffer<float>& buffer) {
+    const int numChannels = juce::jmin(buffer.getNumChannels(), kMaxChannels);
+    const int numSamples = buffer.getNumSamples();
+
+    // Block-rate smoothing: advance each parameter by the equivalent of
+    // numSamples one-pole steps, then rebuild coefficients once.
+    const float coeff = 1.0f - std::pow(1.0f - blockCoeff, static_cast<float>(numSamples));
+    const float gainKnob = gain.next(coeff);
+    const float bass = bassDb.next(coeff);
+    const float mid = midDb.next(coeff);
+    const float midF = midFreq.next(coeff);
+    const float treble = trebleDb.next(coeff);
+    const float masterKnob = master.next(coeff);
+
+    const float gainNorm = gainKnob * 0.1f;
+    float inputDb = (gainKnob - 5.0f) * 2.4f;       // -12..+12 dB, noon unity
+    float satAmount = 0.0f;                          // AGS growl blend
+    float tightenHz = 0.0f;                          // AGS low firming
+    float agsBassTrimDb = 0.0f;
+    if (agsOn) {
+      float extraDb;
+      if (gainNorm < 1.0f / 3.0f)
+        extraDb = 12.0f * (gainNorm * 3.0f);
+      else if (gainNorm < 0.55f)
+        extraDb = 12.0f + 3.0f * ((gainNorm - 1.0f / 3.0f) / (0.55f - 1.0f / 3.0f));
+      else
+        extraDb = 15.0f + 1.0f * ((gainNorm - 0.55f) / 0.45f);
+      inputDb += extraDb;
+      satAmount = juce::jlimit(0.0f, 1.0f, (gainNorm - 0.35f) / 0.65f) * 0.6f;
+      tightenHz = 25.0f + 60.0f * gainNorm;
+      agsBassTrimDb = -3.0f * gainNorm;
+    }
+    const float inputGain = juce::Decibels::decibelsToGain(inputDb);
+    const float masterGain = juce::Decibels::decibelsToGain((masterKnob - 5.0f) * 2.4f);
+    const float hpCoeff =
+        tightenHz > 0.0f
+            ? 1.0f - std::exp(-juce::MathConstants<float>::twoPi * tightenHz /
+                              static_cast<float>(sampleRate))
+            : 0.0f;
+
+    const auto bassCoeffs = lowShelf(40.0f, 0.7f, bass + agsBassTrimDb);
+    const auto midCoeffs = peaking(midF, 0.9f, mid);
+    const auto trebleCoeffs = highShelf(4000.0f, 0.7f, treble);
+
+    for (int ch = 0; ch < numChannels; ++ch) {
+      auto& c = channels[static_cast<size_t>(ch)];
+      float* samples = buffer.getWritePointer(ch);
+      for (int i = 0; i < numSamples; ++i) {
+        float x = samples[i] * inputGain;
+        if (hpCoeff > 0.0f) {
+          c.hpState += hpCoeff * (x - c.hpState);
+          x -= c.hpState;
+        }
+        if (satAmount > 0.001f)
+          x = x * (1.0f - satAmount) + std::tanh(x * 1.5f) / 1.5f * satAmount;
+        x = c.bass.process(x, bassCoeffs);
+        x = c.mid.process(x, midCoeffs);
+        x = c.treble.process(x, trebleCoeffs);
+        samples[i] = x * masterGain;
+      }
+    }
+  }
+
+private:
+  struct Biquad {
+    float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    float process(float x, const std::array<float, 5>& c) {
+      const float y = c[0] * x + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y;
+      return y;
+    }
+  };
+  struct Channel {
+    float hpState = 0.0f;
+    Biquad bass, mid, treble;
+  };
+
+  // RBJ biquad coefficients, normalised (b0,b1,b2,a1,a2).
+  std::array<float, 5> peaking(float freq, float q, float gainDb) const {
+    const float a = std::pow(10.0f, gainDb / 40.0f);
+    const float w = juce::MathConstants<float>::twoPi * freq / static_cast<float>(sampleRate);
+    const float alpha = std::sin(w) / (2.0f * q);
+    const float cosw = std::cos(w);
+    const float a0 = 1.0f + alpha / a;
+    return {(1.0f + alpha * a) / a0, -2.0f * cosw / a0, (1.0f - alpha * a) / a0,
+            -2.0f * cosw / a0, (1.0f - alpha / a) / a0};
+  }
+  std::array<float, 5> lowShelf(float freq, float q, float gainDb) const {
+    const float a = std::pow(10.0f, gainDb / 40.0f);
+    const float w = juce::MathConstants<float>::twoPi * freq / static_cast<float>(sampleRate);
+    const float alpha = std::sin(w) / (2.0f * q);
+    const float cosw = std::cos(w);
+    const float sq = 2.0f * std::sqrt(a) * alpha;
+    const float a0 = (a + 1.0f) + (a - 1.0f) * cosw + sq;
+    return {a * ((a + 1.0f) - (a - 1.0f) * cosw + sq) / a0,
+            2.0f * a * ((a - 1.0f) - (a + 1.0f) * cosw) / a0,
+            a * ((a + 1.0f) - (a - 1.0f) * cosw - sq) / a0,
+            -2.0f * ((a - 1.0f) + (a + 1.0f) * cosw) / a0,
+            ((a + 1.0f) + (a - 1.0f) * cosw - sq) / a0};
+  }
+  std::array<float, 5> highShelf(float freq, float q, float gainDb) const {
+    const float a = std::pow(10.0f, gainDb / 40.0f);
+    const float w = juce::MathConstants<float>::twoPi * freq / static_cast<float>(sampleRate);
+    const float alpha = std::sin(w) / (2.0f * q);
+    const float cosw = std::cos(w);
+    const float sq = 2.0f * std::sqrt(a) * alpha;
+    const float a0 = (a + 1.0f) - (a - 1.0f) * cosw + sq;
+    return {a * ((a + 1.0f) + (a - 1.0f) * cosw + sq) / a0,
+            -2.0f * a * ((a - 1.0f) + (a + 1.0f) * cosw) / a0,
+            a * ((a + 1.0f) + (a - 1.0f) * cosw - sq) / a0,
+            2.0f * ((a - 1.0f) - (a + 1.0f) * cosw) / a0,
+            ((a + 1.0f) - (a - 1.0f) * cosw - sq) / a0};
+  }
+
+  void snapAll() {
+    gain.snap(gain.target);
+    bassDb.snap(bassDb.target);
+    midDb.snap(midDb.target);
+    midFreq.snap(midFreq.target);
+    trebleDb.snap(trebleDb.target);
+    master.snap(master.target);
+  }
+
+  double sampleRate = 48000.0;
+  float blockCoeff = 0.001f;
+  bool agsOn = false;
+  bool paramsPrimed = false;
+  std::array<Channel, kMaxChannels> channels;
+
+  basspre::Smoothed gain{5.0f, 5.0f};
+  basspre::Smoothed bassDb{0.0f, 0.0f};
+  basspre::Smoothed midDb{0.0f, 0.0f};
+  basspre::Smoothed midFreq{400.0f, 400.0f};
+  basspre::Smoothed trebleDb{0.0f, 0.0f};
+  basspre::Smoothed master{5.0f, 5.0f};
+};

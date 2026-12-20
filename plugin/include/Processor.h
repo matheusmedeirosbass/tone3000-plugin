@@ -25,6 +25,7 @@
 #include "RtWorkerPool.h"
 #include "MidiMapper.h"
 #include "NoiseGate.h"
+#include "BassPreStage.h"
 #include "PitchShift.h"
 #include "ImageGains.h"
 #include "Spread.h"
@@ -1443,6 +1444,16 @@ private:
   // from processBlock.
   PitchShift pitchShift;
 
+  // Bass pre-stage (BassPreStage.h): compressor -> drive, after the gate
+  // and pitch shift, before the NAM/IR chain. Both default off, so a fresh
+  // chain stays bit-exact; re-enabling resets their detector/filter state.
+  BassCompressor bassComp;
+  BassDrive bassDrive;
+  BassPreamp bassPreamp;
+  bool bassCompWasEnabled = false;
+  bool bassDriveWasEnabled = false;
+  bool bassPreampWasEnabled = false;
+
   // Raw APVTS parameter atomics, resolved once in the constructor. The audio
   // thread reads these every block; getRawParameterValue is a string-keyed
   // map lookup and has no business on the RT path.
@@ -1490,6 +1501,26 @@ private:
     std::atomic<float>* pitchTonality = nullptr;
     std::atomic<float>* pitchWindow = nullptr;
     std::atomic<float>* pitchMix = nullptr;
+    std::atomic<float>* bassCompOn = nullptr;
+    std::atomic<float>* bassCompThreshold = nullptr;
+    std::atomic<float>* bassCompRatio = nullptr;
+    std::atomic<float>* bassCompAttack = nullptr;
+    std::atomic<float>* bassCompRelease = nullptr;
+    std::atomic<float>* bassCompMakeup = nullptr;
+    std::atomic<float>* bassCompMix = nullptr;
+    std::atomic<float>* bassDriveOn = nullptr;
+    std::atomic<float>* bassDrive = nullptr;
+    std::atomic<float>* bassDriveBoost = nullptr;
+    std::atomic<float>* bassDriveLimiter = nullptr;
+    std::atomic<float>* bassDriveMix = nullptr;
+    std::atomic<float>* bassPreampOn = nullptr;
+    std::atomic<float>* bassPreampGain = nullptr;
+    std::atomic<float>* bassPreampBass = nullptr;
+    std::atomic<float>* bassPreampMid = nullptr;
+    std::atomic<float>* bassPreampMidFreq = nullptr;
+    std::atomic<float>* bassPreampTreble = nullptr;
+    std::atomic<float>* bassPreampMaster = nullptr;
+    std::atomic<float>* bassPreampAgs = nullptr;
   } paramRefs;
   void resolveParamRefs();
 
@@ -1577,6 +1608,12 @@ private:
   float cacheInputCalibrationLevel = 12.0f;
   bool cachePitchEnabled = false;
   PitchShift::Params cachePitch;
+  bool cacheBassCompOn = false;
+  BassCompressor::Params cacheBassComp;
+  bool cacheBassDriveOn = false;
+  BassDrive::Params cacheBassDrive;
+  bool cacheBassPreampOn = false;
+  BassPreamp::Params cacheBassPreamp;
 
   void updateEqCoefficients();
   void updateCachedParameters();

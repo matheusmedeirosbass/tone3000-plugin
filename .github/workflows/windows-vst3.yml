@@ -1,0 +1,53 @@
+# Estacao de baixo (fork): build only the Windows x64 VST3 and upload it as
+# an artifact, for testing in Reaper. No signing, no installer, no
+# environment/secrets: the TONE3000 community publishable key (an OAuth
+# client_id, not a secret; see .env.example) is used so sign-in works.
+# Run manually: Actions tab -> "Windows VST3 (estacao-baixo)" -> Run workflow.
+
+name: Windows VST3 (estacao-baixo)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUILD_TYPE: Release
+  T3K_PUBLISHABLE_KEY: t3k_pub_Ej7NYu-huVjA5TwLPTb_7xTblnD4ghQG
+
+jobs:
+  windows-vst3:
+    name: Windows x64 VST3
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup MSVC dev environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake
+        shell: bash
+        run: |
+          cmake -B build -S . -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DBUILD_AAX=OFF \
+            -DBUILD_LV2=OFF \
+            -DBUILD_CLAP=OFF
+
+      - name: Build VST3 + DSP tests
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel --target TONE3000_VST3 DspTests
+
+      - name: Run DSP tests
+        run: ctest --test-dir build/test --output-on-failure
+
+      - name: Upload VST3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TONE3000-estacao-baixo-windows-x64-vst3
+          path: build/plugin/TONE3000_artefacts/${{ env.BUILD_TYPE }}/VST3/TONE3000.vst3
+          if-no-files-found: error

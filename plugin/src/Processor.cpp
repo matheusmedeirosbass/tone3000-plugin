@@ -176,6 +176,26 @@ void TONE3000Processor::resolveParamRefs() {
   paramRefs.pitchTonality = get("pitchTonality");
   paramRefs.pitchWindow = get("pitchWindow");
   paramRefs.pitchMix = get("pitchMix");
+  paramRefs.bassCompOn = get("bassCompOn");
+  paramRefs.bassCompThreshold = get("bassCompThreshold");
+  paramRefs.bassCompRatio = get("bassCompRatio");
+  paramRefs.bassCompAttack = get("bassCompAttack");
+  paramRefs.bassCompRelease = get("bassCompRelease");
+  paramRefs.bassCompMakeup = get("bassCompMakeup");
+  paramRefs.bassCompMix = get("bassCompMix");
+  paramRefs.bassDriveOn = get("bassDriveOn");
+  paramRefs.bassDrive = get("bassDrive");
+  paramRefs.bassDriveBoost = get("bassDriveBoost");
+  paramRefs.bassDriveLimiter = get("bassDriveLimiter");
+  paramRefs.bassDriveMix = get("bassDriveMix");
+  paramRefs.bassPreampOn = get("bassPreampOn");
+  paramRefs.bassPreampGain = get("bassPreampGain");
+  paramRefs.bassPreampBass = get("bassPreampBass");
+  paramRefs.bassPreampMid = get("bassPreampMid");
+  paramRefs.bassPreampMidFreq = get("bassPreampMidFreq");
+  paramRefs.bassPreampTreble = get("bassPreampTreble");
+  paramRefs.bassPreampMaster = get("bassPreampMaster");
+  paramRefs.bassPreampAgs = get("bassPreampAgs");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createParameterLayout() {
@@ -381,6 +401,74 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
   // Dry/wet Mix: the same linear blend as a block's Mix (0 = dry, 1 = the
   // pure shift, the default), so the dry signal can be mixed back in.
   layout.add(normParam("pitchMix", 44, 1.0f));
+
+  // Bass pre-stage (BassPreStage.h): compressor -> drive before the chain.
+  // Both default OFF so a fresh chain stays bit-exact/transparent (the
+  // processor_tests invariant) and nothing boosts the level unasked; the
+  // knob defaults are a musical starting point the moment each is powered
+  // on. Real units like the gate/pitch decks, log maps where the ear
+  // resolves the low end (ratio, attack, release).
+  const auto logRange = [](float lo, float hi) {
+    return juce::NormalisableRange<float>(
+        lo, hi,
+        [](float start, float end, float norm) { return start * std::pow(end / start, norm); },
+        [](float start, float end, float v) {
+          return std::log(v / start) / std::log(end / start);
+        });
+  };
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassCompOn", 45}, "Bass Comp On", false));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompThreshold", 46}, "Bass Comp Threshold", -48.0f, 0.0f, -18.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompRatio", 47}, "Bass Comp Ratio", logRange(1.0f, 20.0f), 3.0f,
+      wholeUnitText(":1")));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompAttack", 48}, "Bass Comp Attack", logRange(0.1f, 100.0f), 20.0f,
+      wholeUnitText("ms")));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompRelease", 49}, "Bass Comp Release", logRange(20.0f, 1000.0f),
+      180.0f, wholeUnitText("ms")));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompMakeup", 50}, "Bass Comp Makeup", 0.0f, 24.0f, 2.0f));
+  layout.add(normParam("bassCompMix", 51, 0.85f));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassDriveOn", 52}, "Bass Drive On", false));
+  // Drive in the Schaffer-Vega tradition: Gain (low-mid harmonic
+  // clipping), Boost (clean, 0..+31 dB to push the amp; defaults to 0 so
+  // it never explodes unasked) and Limiter (optical, before the clipping),
+  // plus our parallel Mix. See BassDrive in BassPreStage.h.
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassDrive", 53}, "Bass Drive Gain", 0.0f, 10.0f, 3.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassDriveBoost", 54}, "Bass Drive Boost", 0.0f, 31.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassDriveLimiter", 55}, "Bass Drive Limiter", 0.0f, 10.0f, 4.0f));
+  layout.add(normParam("bassDriveMix", 56, 0.8f));
+
+  // Preamp in the OBP-3 tradition (see BassPreamp): Gain/Master noon =
+  // unity, 3-band EQ flat by default, AGS off by default (it adds up to
+  // ~+16 dB; never the surprise default). Station order is compressor ->
+  // drive -> preamp -> NAM/IR chain. No safety soft-clip after the
+  // station: Boost/AGS exist to push the amp capture, and clipping before
+  // it would defeat that; defaults are unity-safe instead.
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassPreampOn", 57}, "Bass Preamp On", false));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassPreampGain", 58}, "Bass Preamp Gain", 0.0f, 10.0f, 5.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassPreampBass", 59}, "Bass Preamp Bass", -18.0f, 18.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassPreampMid", 60}, "Bass Preamp Mid", -17.0f, 17.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassPreampMidFreq", 61}, "Bass Preamp Mid Freq",
+      logRange(180.0f, 1000.0f), 400.0f, wholeUnitText("Hz")));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassPreampTreble", 62}, "Bass Preamp Treble", -18.0f, 18.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassPreampMaster", 63}, "Bass Preamp Master", 0.0f, 10.0f, 5.0f));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassPreampAgs", 64}, "Bass Preamp AGS", false));
 
   return layout;
 }
@@ -986,6 +1074,9 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   stereoOffset.prepare(sampleRate, samplesPerBlock);
   autoOffset.prepare(sampleRate);
   inputGate.prepare(sampleRate);
+  bassComp.prepare(sampleRate);
+  bassDrive.prepare(sampleRate);
+  bassPreamp.prepare(sampleRate);
 
   // Chain-edit fade: host-rate. Primed audible normally, but a device can
   // start while a fade session holds the chain (launch: state restore arms
@@ -1216,6 +1307,28 @@ void TONE3000Processor::updateCachedParameters() {
   cachePitch.window =
       PitchShift::windowFromIndex(static_cast<int>(std::lround(paramRefs.pitchWindow->load())));
   cachePitch.mix = paramRefs.pitchMix->load();
+
+  // Bass pre-stage, in the engines' units.
+  cacheBassCompOn = loadBool(paramRefs.bassCompOn);
+  cacheBassComp.thresholdDb = paramRefs.bassCompThreshold->load();
+  cacheBassComp.ratio = paramRefs.bassCompRatio->load();
+  cacheBassComp.attackMs = paramRefs.bassCompAttack->load();
+  cacheBassComp.releaseMs = paramRefs.bassCompRelease->load();
+  cacheBassComp.makeupDb = paramRefs.bassCompMakeup->load();
+  cacheBassComp.mix = paramRefs.bassCompMix->load();
+  cacheBassDriveOn = loadBool(paramRefs.bassDriveOn);
+  cacheBassDrive.gain = paramRefs.bassDrive->load();
+  cacheBassDrive.boostDb = paramRefs.bassDriveBoost->load();
+  cacheBassDrive.limiter = paramRefs.bassDriveLimiter->load();
+  cacheBassDrive.mix = paramRefs.bassDriveMix->load();
+  cacheBassPreampOn = loadBool(paramRefs.bassPreampOn);
+  cacheBassPreamp.gain = paramRefs.bassPreampGain->load();
+  cacheBassPreamp.bassDb = paramRefs.bassPreampBass->load();
+  cacheBassPreamp.midDb = paramRefs.bassPreampMid->load();
+  cacheBassPreamp.midFreq = paramRefs.bassPreampMidFreq->load();
+  cacheBassPreamp.trebleDb = paramRefs.bassPreampTreble->load();
+  cacheBassPreamp.master = paramRefs.bassPreampMaster->load();
+  cacheBassPreamp.ags = loadBool(paramRefs.bassPreampAgs);
 }
 
 // ##########################
@@ -2031,6 +2144,38 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     pitchShift.setParams(cachePitch);
     pitchShift.process(buffer);
   }
+
+  // Bass pre-stage (BassPreStage.h): compressor -> drive -> preamp, the pedal order
+  // into the amp. After the gate (which decides on raw transients) and the
+  // pitch shift (so a transposed bass is compressed/driven as played), at
+  // the host rate with the rest of the input stage, before the chain
+  // boundary/oversampler -- the NAM capture then sees the controlled,
+  // saturated signal exactly as an amp would. Off = not called at all
+  // (bit-exact); re-enabling resets detector/filter state.
+  if (cacheBassCompOn) {
+    T3K_PROFILE_STAGE("BassComp");
+    if (!bassCompWasEnabled)
+      bassComp.reset();
+    bassComp.setParams(cacheBassComp);
+    bassComp.process(buffer);
+  }
+  bassCompWasEnabled = cacheBassCompOn;
+  if (cacheBassDriveOn) {
+    T3K_PROFILE_STAGE("BassDrive");
+    if (!bassDriveWasEnabled)
+      bassDrive.reset();
+    bassDrive.setParams(cacheBassDrive);
+    bassDrive.process(buffer);
+  }
+  bassDriveWasEnabled = cacheBassDriveOn;
+  if (cacheBassPreampOn) {
+    T3K_PROFILE_STAGE("BassPreamp");
+    if (!bassPreampWasEnabled)
+      bassPreamp.reset();
+    bassPreamp.setParams(cacheBassPreamp);
+    bassPreamp.process(buffer);
+  }
+  bassPreampWasEnabled = cacheBassPreampOn;
 
   // #########################
   // Auto-align probe injection (see AutoOffset.h): while a measurement is

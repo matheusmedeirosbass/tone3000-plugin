@@ -48,6 +48,17 @@ constexpr SliderDefault kSliders[] = {
     // Off (top), the 30 ms buffer (second of four detents), Mix fully shifted.
     {"pitchSemitones", 0.5f},    {"pitchTonality", 1.0f},  {"pitchWindow", 1.0f / 3.0f},
     {"pitchMix", 1.0f},
+    // Bass pre-stage defaults on their normalised maps: threshold -18 dB,
+    // ratio 3:1, attack 20 ms, release 180 ms, makeup +2 dB, mix 85%;
+    // drive 3, tone 5, level 0 dB, mix 80%.
+    {"bassCompThreshold", 0.625f}, {"bassCompRatio", 0.3667f},
+    {"bassCompAttack", 0.767f},    {"bassCompRelease", 0.561f},
+    {"bassCompMakeup", 0.0833f},   {"bassCompMix", 0.85f},
+    {"bassDrive", 0.3f},           {"bassDriveBoost", 0.0f},
+    {"bassDriveLimiter", 0.4f},    {"bassDriveMix", 0.8f},
+    {"bassPreampGain", 0.5f},      {"bassPreampBass", 0.5f},
+    {"bassPreampMid", 0.5f},       {"bassPreampMidFreq", 0.466f},
+    {"bassPreampTreble", 0.5f},    {"bassPreampMaster", 0.5f},
 };
 struct ToggleDefault {
   const char* id;
@@ -62,6 +73,8 @@ constexpr ToggleDefault kToggles[] = {
     {"chainSoloLeft", false},          {"chainSoloRight", false},
     {"chainInvertLeft", false},        {"chainInvertRight", false},
     {"gateEnabled", true},             {"toneEqEnabled", true},
+    {"bassCompOn", false},             {"bassDriveOn", false},
+    {"bassPreampOn", false},           {"bassPreampAgs", false},
     {"pitchEnabled", false},           {"pitchStep", true},
     {"calibrateInput", false},         {"osEnabled", false},
 };

@@ -89,6 +89,38 @@ std::map<Key, String> buildTable() {
       "Buffer", "shifter delay buffer, 20-60 ms. Short: less latency · long: cleaner, more latency.");
   t[Key::pitchMix] =
       knobDesktop("Mix", "dry/shifted blend. 100%: pure shift · lower: mix the dry back in.");
+  t[Key::bassComp] = knobDesktop("Comp", "bass compressor threshold, -48 to 0 dB. Right-click: advanced.");
+  t[Key::bassCompPower] = kTouch ? U("Comp Power: bass compressor on/off.")
+                                 : U("Comp Power: bass compressor on/off. Right-click: advanced.");
+  t[Key::bassCompRatio] = knobDesktop("Ratio", "compression ratio, 1:1 to 20:1. 3:1 is a gentle leveller.");
+  t[Key::bassCompAttack] =
+      knobDesktop("Attack", "how fast compression catches peaks, 0.1-100 ms. Slower keeps the finger attack.");
+  t[Key::bassCompRelease] =
+      knobDesktop("Release", "how fast compression lets go, 20-1000 ms. Short: pumping · long: smooth.");
+  t[Key::bassCompMakeup] = knobDesktop("Makeup", "makeup gain on the compressed signal, 0-24 dB.");
+  t[Key::bassCompMix] =
+      knobDesktop("Mix", "parallel blend. 100%: fully compressed · lower: dry attack mixed back in.");
+  t[Key::bassDrive] =
+      knobDesktop("Drive", "low-mid harmonic clipping amount, 0-10. Right-click: Boost/Limiter/Mix.");
+  t[Key::bassDrivePower] = kTouch ? U("Drive Power: bass drive on/off.")
+                                  : U("Drive Power: bass drive on/off. Right-click: advanced.");
+  t[Key::bassDriveBoost] =
+      knobDesktop("Boost", "clean output boost into the amp, 0 to +31 dB. Careful: it pushes hard.");
+  t[Key::bassDriveLimiter] =
+      knobDesktop("Limiter", "optical limiter before the clipping, 0-10. Tames peaks naturally.");
+  t[Key::bassDriveMix] =
+      knobDesktop("Mix", "parallel blend. 100%: fully driven · lower: clean low end underneath.");
+  t[Key::bassPreamp] =
+      knobDesktop("Preamp", "preamp gain, 0-10 (5 = unity). Right-click: EQ, Master, AGS.");
+  t[Key::bassPreampPower] = kTouch ? U("Preamp Power: bass preamp on/off.")
+                                   : U("Preamp Power: bass preamp on/off. Right-click: advanced.");
+  t[Key::bassPreampBass] = knobDesktop("Bass", "low shelf at 40 Hz, -18 to +18 dB.");
+  t[Key::bassPreampMid] = knobDesktop("Mid", "midrange, -17 to +17 dB at the Mid Freq.");
+  t[Key::bassPreampMidFreq] = knobDesktop("Mid Freq", "midrange frequency, 180 Hz to 1 kHz.");
+  t[Key::bassPreampTreble] = knobDesktop("Treble", "high shelf at 4 kHz, -18 to +18 dB.");
+  t[Key::bassPreampMaster] = knobDesktop("Master", "preamp output level, 0-10 (5 = unity).");
+  t[Key::bassPreampAgs] =
+      U("AGS: adaptive gain shaping. Gain also adds boost, growl and low-end firming.");
   t[Key::toneBass] = knobDesktop("Bass", "tone stack lows, 0-10: ±20 dB shelf at 150 Hz.");
   t[Key::toneMiddle] = knobDesktop("Middle", "tone stack mids, 0-10: ±15 dB bell at 425 Hz.");
   t[Key::toneTreble] = knobDesktop("Treble", "tone stack highs, 0-10: ±10 dB shelf at 1.8 kHz.");

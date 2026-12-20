@@ -17,6 +17,11 @@ enum class Key {
   // Faceplate: gate, pitch shift, tone stack, stereo image (spread / align)
   gate, gatePower, gateRelease, gateHold, gateRange,
   pitch, pitchPower, pitchStep, pitchTonality, pitchWindow, pitchMix,
+  bassComp, bassCompPower, bassCompRatio, bassCompAttack, bassCompRelease,
+  bassCompMakeup, bassCompMix,
+  bassDrive, bassDrivePower, bassDriveBoost, bassDriveLimiter, bassDriveMix,
+  bassPreamp, bassPreampPower, bassPreampBass, bassPreampMid, bassPreampMidFreq,
+  bassPreampTreble, bassPreampMaster, bassPreampAgs,
   toneBass, toneMiddle, toneTreble, tonePower,
   spreadOffset, spreadWobble, spreadWobblePower, spreadCrossover, spreadCrossoverPower,
   spreadDiffuse, spreadPre, spreadAdvert, spreadPower, imageCorrelation, spreadMonoOutput, spreadDualMono,

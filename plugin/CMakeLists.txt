@@ -402,6 +402,7 @@ target_sources(${PROJECT_NAME}
         include/TunerDetector.h
         src/TunerDetector.cpp
         include/PitchShift.h
+        include/BassPreStage.h
         src/PitchShift.cpp
 )
 
