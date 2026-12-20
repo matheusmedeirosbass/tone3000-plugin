@@ -121,6 +121,15 @@ std::map<Key, String> buildTable() {
   t[Key::bassPreampMaster] = knobDesktop("Master", "preamp output level, 0-10 (5 = unity).");
   t[Key::bassPreampAgs] =
       U("AGS: adaptive gain shaping. Gain also adds boost, growl and low-end firming.");
+  t[Key::bassOct] = knobDesktop("Octaver", "analog divider sub-octaves. Direct / Oct 1 / Oct 2 levels.");
+  t[Key::bassOctPower] = U("Octaver Power: sub-octave pedal on/off. Drag the pedal to reorder the board.");
+  t[Key::bassSynth] = U("Bass Synth: voices, attack swell and swept resonant filter. Sliders like the analog original.");
+  t[Key::bassSynthPower] = U("Bass Synth Power: synth pedal on/off. Drag the pedal to reorder the board.");
+  t[Key::bassHead] = knobDesktop("Classic Head", "tube-style bass head: Gain, EQ, Ultra Lo/Hi, Master growl. No account needed.");
+  t[Key::bassCab] = knobDesktop("Cabinet", "cabinet voice, mic presence and level. Off when your capture already has a cab.");
+  t[Key::bassCabPower] = U("Cabinet Power: cabinet simulation on/off.");
+  t[Key::boardDrag] = U("Drag a pedal by its body to reorder the signal chain. Knobs still turn, footswitch still stomps.");
+  t[Key::ampSource] = U("Amp source: TONE3000 capture chain, or the built-in classic head (works offline).");
   t[Key::toneBass] = knobDesktop("Bass", "tone stack lows, 0-10: ±20 dB shelf at 150 Hz.");
   t[Key::toneMiddle] = knobDesktop("Middle", "tone stack mids, 0-10: ±15 dB bell at 425 Hz.");
   t[Key::toneTreble] = knobDesktop("Treble", "tone stack highs, 0-10: ±10 dB shelf at 1.8 kHz.");

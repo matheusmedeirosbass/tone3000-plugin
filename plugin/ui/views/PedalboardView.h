@@ -1,0 +1,179 @@
+// Worship Station pedalboard face (phase 2): the main screen drawn as a
+// physical bass pedalboard -- wood frame, carpet/rails, stompboxes with
+// knobs/sliders, footswitches and LEDs, patch cables, IN -> tuner ->
+// five rearrangeable pedals -> amp -> cabinet -> OUT.
+//
+// The pedals evoke the classic references Matheus chose (compact brown
+// octaver, wide slider synth, black preamp, 3-knob vintage drive, tube
+// head, fridge cabinet) under alternative names of our own; no
+// trademarks or logos. They drive the same APVTS parameters as before;
+// right-click a pedal opens its advanced deck where one exists.
+//
+// Drag a pedal by its body to reorder: the order is the bassBoardOrder
+// parameter (BassBoardOrder.h), so DSP order, DAW state and presets all
+// follow. Tuner stays at the input; amp then cabinet stay at the end.
+//
+// Amp section: source switch between the TONE3000 capture chain (the
+// existing chain UI, embedded, login/browsing/presets untouched) and
+// the built-in classic head (offline). Cabinet block after either.
+#pragma once
+
+#include <juce_gui_basics/juce_gui_basics.h>
+
+#include <array>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "BassBoardOrder.h"
+#include "BassCompDeckPanel.h"
+#include "BassDriveDeckPanel.h"
+#include "BassPreampDeckPanel.h"
+#include "ChainScreen.h"
+#include "services/ParamBinding.h"
+#include "services/Services.h"
+#include "widgets/ParamControls.h"
+#include "widgets/Popover.h"
+
+namespace t3k::ui {
+
+class PedalboardView : public juce::Component {
+public:
+  explicit PedalboardView(Services& services);
+  ~PedalboardView() override;
+
+  ChainScreen& chainScreen() { return chain_; }
+  std::function<void()> onOpenTuner;
+
+  void paint(juce::Graphics& g) override;
+  void resized() override;
+
+public:
+  struct KnobSpec {
+    const char* paramId;
+    const char* label;
+    const KnobScale* scale;
+    float defaultNorm;
+    help::Key help;
+    bool bipolar = false;
+  };
+
+private:
+  // Vertical slider bound to a normalised parameter (synth pedal).
+  class ParamSlider : public juce::Component {
+  public:
+    ParamSlider(Backend& backend, const char* paramId, juce::String label, juce::Colour ink);
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+
+  private:
+    void setFromY(int y);
+    ParamBinding binding_;
+    juce::String label_;
+    juce::Colour ink_;
+  };
+
+  // One rearrangeable stompbox.
+  class Pedal : public juce::Component {
+  public:
+    Pedal(Services& services, int pedalId, juce::String title, juce::String subtitle,
+          juce::Colour body, juce::Colour ink, const char* powerParamId,
+          std::vector<KnobSpec> knobs, std::unique_ptr<Popover> deck,
+          const char* secondSwitchParamId = nullptr, juce::String secondSwitchLabel = {});
+    // Synth variant: sliders instead of knobs.
+    Pedal(Services& services, int pedalId, juce::String title, juce::String subtitle,
+          juce::Colour body, juce::Colour ink, const char* powerParamId,
+          std::vector<std::pair<const char*, const char*>> sliders);
+    ~Pedal() override;
+
+    int pedalId() const { return pedalId_; }
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+
+    std::function<void(Pedal&, juce::Point<int>)> onDragMove;
+    std::function<void(Pedal&)> onDragEnd;
+
+  private:
+    void toggleDeck();
+    Services& services_;
+    int pedalId_;
+    juce::String title_, subtitle_;
+    juce::Colour body_, ink_;
+    ParamBinding power_;
+    // Optional second footswitch (preamp AGS, like the reference pedal's
+    // Engage + AGS pair): armed independently, only audible with power on.
+    std::unique_ptr<ParamBinding> secondSwitch_;
+    juce::String secondSwitchLabel_;
+    std::vector<std::unique_ptr<ParamKnob>> knobs_;
+    std::vector<std::unique_ptr<ParamSlider>> sliders_;
+    std::unique_ptr<Popover> deck_;
+    juce::Rectangle<int> footswitch_;
+    juce::Rectangle<int> secondFootswitch_;
+    juce::Point<int> dragOffset_;
+    bool dragging_ = false;
+  };
+
+  class TunerPedal : public juce::Component {
+  public:
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    std::function<void()> onClick;
+  };
+
+  // Amp block: source switch + classic head controls / capture chain.
+  class AmpBlock : public juce::Component {
+  public:
+    AmpBlock(Services& services, ChainScreen& chain);
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+
+  private:
+    void syncSource();
+    Services& services_;
+    ChainScreen& chain_;
+    ParamBinding source_;
+    std::unique_ptr<ParamKnob> gain_, master_, bass_, mid_, treble_;
+    std::unique_ptr<ParamTextToggle> ultraLo_, ultraHi_, pad_;
+    ParamBinding midFreq_;
+    std::array<juce::Rectangle<int>, 5> midFreqButtons_;
+    juce::Rectangle<int> captureButton_, headButton_;
+    void mouseDown(const juce::MouseEvent& e) override;
+  };
+
+  class CabBlock : public juce::Component {
+  public:
+    explicit CabBlock(Services& services);
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
+
+  private:
+    Services& services_;
+    ParamBinding power_, voice_;
+    std::unique_ptr<ParamKnob> mic_, level_;
+    std::array<juce::Rectangle<int>, 4> voiceButtons_;
+    juce::Rectangle<int> footswitch_;
+  };
+
+  void layoutPedals(bool animate);
+  void pedalDragged(Pedal& pedal, juce::Point<int> centreInBoard);
+  void pedalDropped(Pedal& pedal);
+  std::array<int, bassboard::kCount> currentOrder() const;
+
+  Services& services_;
+  ChainScreen chain_;
+  AmpBlock amp_;
+  CabBlock cab_;
+  TunerPedal tuner_;
+  std::array<std::unique_ptr<Pedal>, bassboard::kCount> pedals_;  // by pedal id
+  ParamBinding boardOrder_;
+  std::array<juce::Rectangle<int>, bassboard::kCount> slots_;
+  int dragSlotHighlight_ = -1;
+};
+
+}  // namespace t3k::ui

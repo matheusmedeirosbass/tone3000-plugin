@@ -196,6 +196,36 @@ void TONE3000Processor::resolveParamRefs() {
   paramRefs.bassPreampTreble = get("bassPreampTreble");
   paramRefs.bassPreampMaster = get("bassPreampMaster");
   paramRefs.bassPreampAgs = get("bassPreampAgs");
+  paramRefs.bassOctOn = get("bassOctOn");
+  paramRefs.bassOctDirect = get("bassOctDirect");
+  paramRefs.bassOct1 = get("bassOct1");
+  paramRefs.bassOct2 = get("bassOct2");
+  paramRefs.bassSynthOn = get("bassSynthOn");
+  paramRefs.bassSynthTrigger = get("bassSynthTrigger");
+  paramRefs.bassSynthSub = get("bassSynthSub");
+  paramRefs.bassSynthGuitar = get("bassSynthGuitar");
+  paramRefs.bassSynthOctave = get("bassSynthOctave");
+  paramRefs.bassSynthSquare = get("bassSynthSquare");
+  paramRefs.bassSynthAttack = get("bassSynthAttack");
+  paramRefs.bassSynthResonance = get("bassSynthResonance");
+  paramRefs.bassSynthStart = get("bassSynthStart");
+  paramRefs.bassSynthStop = get("bassSynthStop");
+  paramRefs.bassSynthRate = get("bassSynthRate");
+  paramRefs.bassAmpSource = get("bassAmpSource");
+  paramRefs.bassHeadGain = get("bassHeadGain");
+  paramRefs.bassHeadMaster = get("bassHeadMaster");
+  paramRefs.bassHeadBass = get("bassHeadBass");
+  paramRefs.bassHeadMid = get("bassHeadMid");
+  paramRefs.bassHeadMidFreq = get("bassHeadMidFreq");
+  paramRefs.bassHeadTreble = get("bassHeadTreble");
+  paramRefs.bassHeadUltraLo = get("bassHeadUltraLo");
+  paramRefs.bassHeadUltraHi = get("bassHeadUltraHi");
+  paramRefs.bassHeadPad = get("bassHeadPad");
+  paramRefs.bassCabOn = get("bassCabOn");
+  paramRefs.bassCabVoice = get("bassCabVoice");
+  paramRefs.bassCabMic = get("bassCabMic");
+  paramRefs.bassCabLevel = get("bassCabLevel");
+  paramRefs.bassBoardOrder = get("bassBoardOrder");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createParameterLayout() {
@@ -469,6 +499,65 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
       juce::ParameterID{"bassPreampMaster", 63}, "Bass Preamp Master", 0.0f, 10.0f, 5.0f));
   layout.add(std::make_unique<juce::AudioParameterBool>(
       juce::ParameterID{"bassPreampAgs", 64}, "Bass Preamp AGS", false));
+
+  // Phase 2 (Worship Station pedalboard): octaver (divider architecture),
+  // microsynth (voices + swept resonant filter), classic head + cabinet,
+  // amp source choice and the rearrangeable board order. Everything new
+  // defaults OFF / capture-chain / default order, so old sessions and a
+  // fresh chain stay bit-exact.
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassOctOn", 65}, "Octaver On", false));
+  layout.add(normParam("bassOctDirect", 66, 0.75f));
+  layout.add(normParam("bassOct1", 67, 0.6f));
+  layout.add(normParam("bassOct2", 68, 0.25f));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassSynthOn", 69}, "Bass Synth On", false));
+  layout.add(normParam("bassSynthTrigger", 70, 0.5f));
+  layout.add(normParam("bassSynthSub", 71, 0.5f));
+  layout.add(normParam("bassSynthGuitar", 72, 0.7f));
+  layout.add(normParam("bassSynthOctave", 73, 0.3f));
+  layout.add(normParam("bassSynthSquare", 74, 0.3f));
+  layout.add(normParam("bassSynthAttack", 75, 0.15f));
+  layout.add(normParam("bassSynthResonance", 76, 0.5f));
+  layout.add(normParam("bassSynthStart", 77, 0.35f));
+  layout.add(normParam("bassSynthStop", 78, 0.65f));
+  layout.add(normParam("bassSynthRate", 79, 0.5f));
+  layout.add(std::make_unique<juce::AudioParameterChoice>(
+      juce::ParameterID{"bassAmpSource", 80}, "Amp Source",
+      juce::StringArray{"Capture (TONE3000)", "Classic Head"}, 0));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassHeadGain", 81}, "Head Gain", 0.0f, 10.0f, 5.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassHeadMaster", 82}, "Head Master", 0.0f, 10.0f, 5.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassHeadBass", 83}, "Head Bass", -12.0f, 12.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassHeadMid", 84}, "Head Mid", -20.0f, 10.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterChoice>(
+      juce::ParameterID{"bassHeadMidFreq", 85}, "Head Mid Freq",
+      juce::StringArray{"220 Hz", "450 Hz", "800 Hz", "1.6 kHz", "3 kHz"}, 1));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassHeadTreble", 86}, "Head Treble", -20.0f, 15.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassHeadUltraLo", 87}, "Head Ultra Lo", false));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassHeadUltraHi", 88}, "Head Ultra Hi", false));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassHeadPad", 89}, "Head -15 dB Pad", false));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassCabOn", 90}, "Cabinet On", false));
+  layout.add(std::make_unique<juce::AudioParameterChoice>(
+      juce::ParameterID{"bassCabVoice", 91}, "Cabinet Voice",
+      juce::StringArray{"8x10", "4x10", "1x15", "DI (no cab)"}, 0));
+  layout.add(normParam("bassCabMic", 92, 0.4f));
+  layout.add(normParam("bassCabLevel", 93, 0.8f));
+  {
+    juce::StringArray orders;
+    for (int i = 0; i < bassboard::kPermutations; ++i)
+      orders.add(bassboard::label(i));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"bassBoardOrder", 94}, "Pedalboard Order", orders, 0));
+  }
 
   return layout;
 }
@@ -1075,8 +1164,12 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   autoOffset.prepare(sampleRate);
   inputGate.prepare(sampleRate);
   bassComp.prepare(sampleRate);
+  bassOct.prepare(sampleRate);
+  bassSynth.prepare(sampleRate);
   bassDrive.prepare(sampleRate);
   bassPreamp.prepare(sampleRate);
+  bassHead.prepare(sampleRate);
+  bassCab.prepare(sampleRate);
 
   // Chain-edit fade: host-rate. Primed audible normally, but a device can
   // start while a fade session holds the chain (launch: state restore arms
@@ -1329,6 +1422,36 @@ void TONE3000Processor::updateCachedParameters() {
   cacheBassPreamp.trebleDb = paramRefs.bassPreampTreble->load();
   cacheBassPreamp.master = paramRefs.bassPreampMaster->load();
   cacheBassPreamp.ags = loadBool(paramRefs.bassPreampAgs);
+  cacheBassOctOn = loadBool(paramRefs.bassOctOn);
+  cacheBassOct.direct = paramRefs.bassOctDirect->load();
+  cacheBassOct.oct1 = paramRefs.bassOct1->load();
+  cacheBassOct.oct2 = paramRefs.bassOct2->load();
+  cacheBassSynthOn = loadBool(paramRefs.bassSynthOn);
+  cacheBassSynth.trigger = paramRefs.bassSynthTrigger->load();
+  cacheBassSynth.sub = paramRefs.bassSynthSub->load();
+  cacheBassSynth.guitar = paramRefs.bassSynthGuitar->load();
+  cacheBassSynth.octave = paramRefs.bassSynthOctave->load();
+  cacheBassSynth.square = paramRefs.bassSynthSquare->load();
+  cacheBassSynth.attack = paramRefs.bassSynthAttack->load();
+  cacheBassSynth.resonance = paramRefs.bassSynthResonance->load();
+  cacheBassSynth.start = paramRefs.bassSynthStart->load();
+  cacheBassSynth.stop = paramRefs.bassSynthStop->load();
+  cacheBassSynth.rate = paramRefs.bassSynthRate->load();
+  cacheBassAmpSource = static_cast<int>(std::lround(paramRefs.bassAmpSource->load()));
+  cacheBassHead.gain = paramRefs.bassHeadGain->load();
+  cacheBassHead.master = paramRefs.bassHeadMaster->load();
+  cacheBassHead.bassDb = paramRefs.bassHeadBass->load();
+  cacheBassHead.midDb = paramRefs.bassHeadMid->load();
+  cacheBassHead.midFreqIdx = static_cast<int>(std::lround(paramRefs.bassHeadMidFreq->load()));
+  cacheBassHead.trebleDb = paramRefs.bassHeadTreble->load();
+  cacheBassHead.ultraLo = loadBool(paramRefs.bassHeadUltraLo);
+  cacheBassHead.ultraHi = loadBool(paramRefs.bassHeadUltraHi);
+  cacheBassHead.pad = loadBool(paramRefs.bassHeadPad);
+  cacheBassCabOn = loadBool(paramRefs.bassCabOn);
+  cacheBassCab.voice = static_cast<int>(std::lround(paramRefs.bassCabVoice->load()));
+  cacheBassCab.mic = paramRefs.bassCabMic->load();
+  cacheBassCab.level = paramRefs.bassCabLevel->load();
+  cacheBassBoardOrder = static_cast<int>(std::lround(paramRefs.bassBoardOrder->load()));
 }
 
 // ##########################
@@ -2152,30 +2275,64 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   // boundary/oversampler -- the NAM capture then sees the controlled,
   // saturated signal exactly as an amp would. Off = not called at all
   // (bit-exact); re-enabling resets detector/filter state.
-  if (cacheBassCompOn) {
-    T3K_PROFILE_STAGE("BassComp");
-    if (!bassCompWasEnabled)
-      bassComp.reset();
-    bassComp.setParams(cacheBassComp);
-    bassComp.process(buffer);
+  // The five rearrangeable pedals run in board order (bassBoardOrder,
+  // BassBoardOrder.h); tuner is at the input, amp/cabinet at the end.
+  for (const int pedal : bassboard::decode(cacheBassBoardOrder)) {
+    switch (pedal) {
+      case bassboard::kComp:
+        if (cacheBassCompOn) {
+          T3K_PROFILE_STAGE("BassComp");
+          if (!bassCompWasEnabled)
+            bassComp.reset();
+          bassComp.setParams(cacheBassComp);
+          bassComp.process(buffer);
+        }
+        bassCompWasEnabled = cacheBassCompOn;
+        break;
+      case bassboard::kOctaver:
+        if (cacheBassOctOn) {
+          T3K_PROFILE_STAGE("BassOct");
+          if (!bassOctWasEnabled)
+            bassOct.reset();
+          bassOct.setParams(cacheBassOct);
+          bassOct.process(buffer);
+        }
+        bassOctWasEnabled = cacheBassOctOn;
+        break;
+      case bassboard::kSynth:
+        if (cacheBassSynthOn) {
+          T3K_PROFILE_STAGE("BassSynth");
+          if (!bassSynthWasEnabled)
+            bassSynth.reset();
+          bassSynth.setParams(cacheBassSynth);
+          bassSynth.process(buffer);
+        }
+        bassSynthWasEnabled = cacheBassSynthOn;
+        break;
+      case bassboard::kDrive:
+        if (cacheBassDriveOn) {
+          T3K_PROFILE_STAGE("BassDrive");
+          if (!bassDriveWasEnabled)
+            bassDrive.reset();
+          bassDrive.setParams(cacheBassDrive);
+          bassDrive.process(buffer);
+        }
+        bassDriveWasEnabled = cacheBassDriveOn;
+        break;
+      case bassboard::kPreamp:
+        if (cacheBassPreampOn) {
+          T3K_PROFILE_STAGE("BassPreamp");
+          if (!bassPreampWasEnabled)
+            bassPreamp.reset();
+          bassPreamp.setParams(cacheBassPreamp);
+          bassPreamp.process(buffer);
+        }
+        bassPreampWasEnabled = cacheBassPreampOn;
+        break;
+      default:
+        break;
+    }
   }
-  bassCompWasEnabled = cacheBassCompOn;
-  if (cacheBassDriveOn) {
-    T3K_PROFILE_STAGE("BassDrive");
-    if (!bassDriveWasEnabled)
-      bassDrive.reset();
-    bassDrive.setParams(cacheBassDrive);
-    bassDrive.process(buffer);
-  }
-  bassDriveWasEnabled = cacheBassDriveOn;
-  if (cacheBassPreampOn) {
-    T3K_PROFILE_STAGE("BassPreamp");
-    if (!bassPreampWasEnabled)
-      bassPreamp.reset();
-    bassPreamp.setParams(cacheBassPreamp);
-    bassPreamp.process(buffer);
-  }
-  bassPreampWasEnabled = cacheBassPreampOn;
 
   // #########################
   // Auto-align probe injection (see AutoOffset.h): while a measurement is
@@ -2286,7 +2443,12 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     advancePreVoices(numSamples);
   };
 
-  {
+  if (cacheBassAmpSource == 1) {
+    // Classic head (BassAmpCab.h): offline amp, no capture chain.
+    T3K_PROFILE_STAGE("BassHead");
+    bassHead.setParams(cacheBassHead);
+    bassHead.process(buffer);
+  } else {
     juce::ScopedTryLock tryLock(chainMutex);
     if (tryLock.isLocked()) {
       runChainStage();
@@ -2364,6 +2526,18 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   // EQ section (global 3-band tone stack), post-chain.
   // ##########
   processToneStack(buffer);
+
+  // Cabinet simulation (BassAmpCab.h), after whichever amp source ran.
+  // Default off: after a capture that already includes an IR, leave it
+  // off; with the classic head (or a DI capture) switch it on.
+  if (cacheBassCabOn) {
+    T3K_PROFILE_STAGE("BassCab");
+    if (!bassCabWasEnabled)
+      bassCab.reset();
+    bassCab.setParams(cacheBassCab);
+    bassCab.process(buffer);
+  }
+  bassCabWasEnabled = cacheBassCabOn;
 
   // ##########
   // Auto-align probe mute: fades the output before the probe starts, holds

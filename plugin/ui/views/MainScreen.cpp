@@ -7,11 +7,11 @@ MainScreen::MainScreen(Services& services)
       spreadEnabled_(services.backend, "spreadEnabled"),
       inputMeter_(services.meters, /*input=*/true, kMeterHeight, DbMeter::Labels::left),
       outputMeter_(services.meters, /*input=*/false, kMeterHeight, DbMeter::Labels::right),
-      chain_(services) {
+      board_(services) {
   a11y::makeGroup(*this, "Signal chain");
   // The meters sit above the chain (its gutter fades), so stereo columns
   // overflowing into the centre aren't covered by it.
-  addAndMakeVisible(chain_);
+  addAndMakeVisible(board_);
   addAndMakeVisible(inputMeter_);
   addAndMakeVisible(outputMeter_);
 
@@ -45,6 +45,7 @@ void MainScreen::syncMeters() {
 }
 
 void MainScreen::resized() {
+  board_.setBounds(getLocalBounds());
   auto area = getLocalBounds().reduced(kPadX, 0);
   // Each meter slot is the mono footprint; the component is wider by kInset
   // on both sides to hold the stereo overflow.
@@ -53,7 +54,8 @@ void MainScreen::resized() {
   outputMeter_.setTopLeftPosition(area.getRight() - DbMeter::kFootprint - DbMeter::kInset, meterY);
   area.removeFromLeft(DbMeter::kFootprint);
   area.removeFromRight(DbMeter::kFootprint);
-  chain_.setBounds(area);
+  // Meters ride over the board frame edges.
+  (void)area;
 }
 
 }  // namespace t3k::ui

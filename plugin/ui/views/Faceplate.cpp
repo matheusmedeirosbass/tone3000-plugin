@@ -226,9 +226,6 @@ Faceplate::Faceplate(Services& services)
              primaryKnob("Input", scales::gainDb(), 0.5f, help::Key::inputLevel)),
       inputMode_(std::make_unique<InputModeButton>(services)),
       gate_(services),
-      bassComp_(services),
-      bassDrive_(services),
-      bassPreamp_(services),
       pitch_(services),
       gateEnabled_(services.backend, "gateEnabled"),
       pitchEnabled_(services.backend, "pitchEnabled"),
@@ -257,9 +254,6 @@ Faceplate::Faceplate(Services& services)
   // The effects start hidden; syncFlags shows what the view settings and
   // the power switches ask for.
   addChildComponent(gate_);
-  addAndMakeVisible(bassComp_);
-  addAndMakeVisible(bassDrive_);
-  addAndMakeVisible(bassPreamp_);
   addChildComponent(pitch_);
 
   // Powered-off section: knobs + labels dim and go inert; the power button
@@ -287,7 +281,7 @@ Faceplate::Faceplate(Services& services)
   // primary knobs ahead of everything else.)
   int order = 1;
   for (juce::Component* peer : std::initializer_list<juce::Component*>{
-           &inputSection_, &gate_, &bassComp_, &bassDrive_, &bassPreamp_, &pitch_, &toneSection_,
+           &inputSection_, &gate_, &pitch_, &toneSection_,
            &imageDim_,
            &outputSection_})
     peer->setExplicitFocusOrder(order++);
@@ -400,15 +394,14 @@ void Faceplate::resized() {
   const bool gate = gate_.isVisible(), pitch = pitch_.isVisible();
   // The bass pre-stage groups always show, so the cluster always exists:
   // [Gate] Comp Drive [Pitch], spaced like the tone stack's knobs.
-  const int effectsCount = (gate ? 1 : 0) + 3 + (pitch ? 1 : 0);
-  const int effectsW = (gate ? GateGroup::kWidth : 0) + BassCompGroup::kWidth +
-                       BassDriveGroup::kWidth + BassPreampGroup::kWidth +
+  const int effectsCount = (gate ? 1 : 0) + (pitch ? 1 : 0);
+  const int effectsW = (gate ? GateGroup::kWidth : 0) +
                        (pitch ? PitchGroup::kWidth : 0) +
-                       (effectsCount - 1) * kEffectsGap;
+                       (effectsCount > 0 ? (effectsCount - 1) * kEffectsGap : 0);
   const int toneW = 3 * primary + 2 * kToneGap + kGroupGap + box;
   const int imageW = StereoImageGroup::kWidth;
   const int outputW = box + kGroupGap + secondary + kGroupGap + primary;
-  const int peers = 5;  // input, effects cluster, tone, image, output
+  const int peers = effectsCount > 0 ? 5 : 4;  // input, [effects], tone, image, output
   const float gap =
       (content.getWidth() - (inputW + effectsW + toneW + imageW + outputW)) / static_cast<float>(peers - 1);
 
@@ -425,12 +418,6 @@ void Faceplate::resized() {
     gate_.setTopLeftPosition(at(x), knobY(secondary));
     x += GateGroup::kWidth + kEffectsGap;
   }
-  bassComp_.setTopLeftPosition(at(x), knobY(secondary));
-  x += BassCompGroup::kWidth + kEffectsGap;
-  bassDrive_.setTopLeftPosition(at(x), knobY(secondary));
-  x += BassDriveGroup::kWidth + kEffectsGap;
-  bassPreamp_.setTopLeftPosition(at(x), knobY(secondary));
-  x += BassPreampGroup::kWidth;
   if (pitch) {
     x += kEffectsGap;
     pitch_.setTopLeftPosition(at(x), knobY(secondary));

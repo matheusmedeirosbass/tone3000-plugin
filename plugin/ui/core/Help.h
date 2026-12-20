@@ -22,6 +22,8 @@ enum class Key {
   bassDrive, bassDrivePower, bassDriveBoost, bassDriveLimiter, bassDriveMix,
   bassPreamp, bassPreampPower, bassPreampBass, bassPreampMid, bassPreampMidFreq,
   bassPreampTreble, bassPreampMaster, bassPreampAgs,
+  bassOct, bassOctPower, bassSynth, bassSynthPower, bassHead, bassCab, bassCabPower,
+  boardDrag, ampSource,
   toneBass, toneMiddle, toneTreble, tonePower,
   spreadOffset, spreadWobble, spreadWobblePower, spreadCrossover, spreadCrossoverPower,
   spreadDiffuse, spreadPre, spreadAdvert, spreadPower, imageCorrelation, spreadMonoOutput, spreadDualMono,

@@ -9,6 +9,7 @@
 #include "services/ParamBinding.h"
 #include "services/Services.h"
 #include "ChainScreen.h"
+#include "PedalboardView.h"
 #include "widgets/DbMeter.h"
 #include "widgets/AccessibleGroup.h"
 
@@ -24,7 +25,8 @@ public:
   explicit MainScreen(Services& services);
   ~MainScreen() override;
 
-  ChainScreen& chainScreen() { return chain_; }
+  ChainScreen& chainScreen() { return board_.chainScreen(); }
+  PedalboardView& board() { return board_; }
 
   void resized() override;
 
@@ -35,7 +37,7 @@ private:
   Services& services_;
   ParamBinding spreadEnabled_;
   DbMeter inputMeter_, outputMeter_;
-  ChainScreen chain_;
+  PedalboardView board_;
 };
 
 }  // namespace t3k::ui

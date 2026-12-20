@@ -17,7 +17,7 @@ elseif(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMENT_TARGET ST
 endif()
 
 # Required by JUCE
-set(PLUGIN_NAME "Estacao Baixo")            # Name of the plugin (used in the UI)
+set(PLUGIN_NAME "Worship Station")            # Name of the plugin (used in the UI)
 set(PLUGIN_CODE EsBx)                # Unique 4-letter code for the plugin
 
 # Version comes from the repo-root VERSION file (single source of truth).
@@ -273,7 +273,7 @@ juce_add_plugin(${PROJECT_NAME}
     # The LV2 URI is the plugin's permanent identity in LV2 hosts (it keys
     # sessions and presets). Never change it once released.
     LV2URI "https://www.tone3000.com/plugin"
-    PRODUCT_NAME EstacaoBaixo
+    PRODUCT_NAME WorshipStation
     VST3_AUTO_MANIFEST ${VST3_MANIFEST}
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "TONE3000 needs microphone access for audio input processing."
@@ -403,6 +403,9 @@ target_sources(${PROJECT_NAME}
         src/TunerDetector.cpp
         include/PitchShift.h
         include/BassPreStage.h
+        include/BassOctSynth.h
+        include/BassAmpCab.h
+        include/BassBoardOrder.h
         src/PitchShift.cpp
 )
 

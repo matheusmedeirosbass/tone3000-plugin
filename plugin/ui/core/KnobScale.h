@@ -272,5 +272,20 @@ inline const KnobScale& preampMidFreqHz() {
   return s;
 }
 
+// Classic head EQ ranges (BassAmpCab.h / manual): Bass +/-12, Mid +10/-20,
+// Treble +15/-20 dB.
+inline const KnobScale& headBassDb() {
+  static const KnobScale s = linear(-12, 12, "dB", 1);
+  return s;
+}
+inline const KnobScale& headMidDb() {
+  static const KnobScale s = linear(-20, 10, "dB", 1);
+  return s;
+}
+inline const KnobScale& headTrebleDb() {
+  static const KnobScale s = linear(-20, 15, "dB", 1);
+  return s;
+}
+
 }  // namespace scales
 }  // namespace t3k::ui

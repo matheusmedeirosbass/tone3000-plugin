@@ -59,6 +59,18 @@ constexpr SliderDefault kSliders[] = {
     {"bassPreampGain", 0.5f},      {"bassPreampBass", 0.5f},
     {"bassPreampMid", 0.5f},       {"bassPreampMidFreq", 0.466f},
     {"bassPreampTreble", 0.5f},    {"bassPreampMaster", 0.5f},
+    {"bassOctDirect", 0.75f},      {"bassOct1", 0.6f},
+    {"bassOct2", 0.25f},           {"bassSynthTrigger", 0.5f},
+    {"bassSynthSub", 0.5f},        {"bassSynthGuitar", 0.7f},
+    {"bassSynthOctave", 0.3f},     {"bassSynthSquare", 0.3f},
+    {"bassSynthAttack", 0.15f},    {"bassSynthResonance", 0.5f},
+    {"bassSynthStart", 0.35f},     {"bassSynthStop", 0.65f},
+    {"bassSynthRate", 0.5f},       {"bassAmpSource", 0.0f},
+    {"bassHeadGain", 0.5f},        {"bassHeadMaster", 0.5f},
+    {"bassHeadBass", 0.5f},        {"bassHeadMid", 0.667f},
+    {"bassHeadMidFreq", 0.25f},    {"bassHeadTreble", 0.571f},
+    {"bassCabVoice", 0.0f},        {"bassCabMic", 0.4f},
+    {"bassCabLevel", 0.8f},        {"bassBoardOrder", 0.0f},
 };
 struct ToggleDefault {
   const char* id;
@@ -75,6 +87,9 @@ constexpr ToggleDefault kToggles[] = {
     {"gateEnabled", true},             {"toneEqEnabled", true},
     {"bassCompOn", false},             {"bassDriveOn", false},
     {"bassPreampOn", false},           {"bassPreampAgs", false},
+    {"bassOctOn", false},              {"bassSynthOn", false},
+    {"bassHeadUltraLo", false},        {"bassHeadUltraHi", false},
+    {"bassHeadPad", false},            {"bassCabOn", false},
     {"pitchEnabled", false},           {"pitchStep", true},
     {"calibrateInput", false},         {"osEnabled", false},
 };

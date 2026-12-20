@@ -21,9 +21,6 @@
 
 #include <memory>
 
-#include "BassCompGroup.h"
-#include "BassDriveGroup.h"
-#include "BassPreampGroup.h"
 #include "GateGroup.h"
 #include "PitchGroup.h"
 #include "StereoImageGroup.h"
@@ -69,11 +66,7 @@ private:
   // Effects cluster: each group shows while its view setting is on or its
   // power is (the bindings watch the power switches for the latter).
   GateGroup gate_;
-  // Bass pre-stage groups: always shown (they are the point of this fork),
-  // unlike gate/pitch which follow the Show view settings.
-  BassCompGroup bassComp_;
-  BassDriveGroup bassDrive_;
-  BassPreampGroup bassPreamp_;
+  // Bass pedals live on the pedalboard (PedalboardView) since phase 2.
   PitchGroup pitch_;
   ParamBinding gateEnabled_, pitchEnabled_;
 

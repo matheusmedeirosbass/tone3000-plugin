@@ -21,7 +21,7 @@ inline constexpr int kWidth = 1024;
 // content column between header and faceplate by the surplus (see
 // WindowFit.h and PluginRoot::setStretch); titles keep their place under the
 // header and the content below them centres in the room.
-inline constexpr int kHeight = 578;
+inline constexpr int kHeight = 720;  // Worship Station pedalboard (phase 2)
 
 // Chrome strips that grow the window instead of squishing the core.
 inline constexpr int kBannerHeight = 44;   // AppBanner.tsx

@@ -26,6 +26,9 @@
 #include "MidiMapper.h"
 #include "NoiseGate.h"
 #include "BassPreStage.h"
+#include "BassOctSynth.h"
+#include "BassAmpCab.h"
+#include "BassBoardOrder.h"
 #include "PitchShift.h"
 #include "ImageGains.h"
 #include "Spread.h"
@@ -1448,11 +1451,18 @@ private:
   // and pitch shift, before the NAM/IR chain. Both default off, so a fresh
   // chain stays bit-exact; re-enabling resets their detector/filter state.
   BassCompressor bassComp;
+  BassOctaver bassOct;
+  BassMicrosynth bassSynth;
   BassDrive bassDrive;
   BassPreamp bassPreamp;
+  BassHead bassHead;
+  BassCabinet bassCab;
   bool bassCompWasEnabled = false;
+  bool bassOctWasEnabled = false;
+  bool bassSynthWasEnabled = false;
   bool bassDriveWasEnabled = false;
   bool bassPreampWasEnabled = false;
+  bool bassCabWasEnabled = false;
 
   // Raw APVTS parameter atomics, resolved once in the constructor. The audio
   // thread reads these every block; getRawParameterValue is a string-keyed
@@ -1521,6 +1531,36 @@ private:
     std::atomic<float>* bassPreampTreble = nullptr;
     std::atomic<float>* bassPreampMaster = nullptr;
     std::atomic<float>* bassPreampAgs = nullptr;
+    std::atomic<float>* bassOctOn = nullptr;
+    std::atomic<float>* bassOctDirect = nullptr;
+    std::atomic<float>* bassOct1 = nullptr;
+    std::atomic<float>* bassOct2 = nullptr;
+    std::atomic<float>* bassSynthOn = nullptr;
+    std::atomic<float>* bassSynthTrigger = nullptr;
+    std::atomic<float>* bassSynthSub = nullptr;
+    std::atomic<float>* bassSynthGuitar = nullptr;
+    std::atomic<float>* bassSynthOctave = nullptr;
+    std::atomic<float>* bassSynthSquare = nullptr;
+    std::atomic<float>* bassSynthAttack = nullptr;
+    std::atomic<float>* bassSynthResonance = nullptr;
+    std::atomic<float>* bassSynthStart = nullptr;
+    std::atomic<float>* bassSynthStop = nullptr;
+    std::atomic<float>* bassSynthRate = nullptr;
+    std::atomic<float>* bassAmpSource = nullptr;
+    std::atomic<float>* bassHeadGain = nullptr;
+    std::atomic<float>* bassHeadMaster = nullptr;
+    std::atomic<float>* bassHeadBass = nullptr;
+    std::atomic<float>* bassHeadMid = nullptr;
+    std::atomic<float>* bassHeadMidFreq = nullptr;
+    std::atomic<float>* bassHeadTreble = nullptr;
+    std::atomic<float>* bassHeadUltraLo = nullptr;
+    std::atomic<float>* bassHeadUltraHi = nullptr;
+    std::atomic<float>* bassHeadPad = nullptr;
+    std::atomic<float>* bassCabOn = nullptr;
+    std::atomic<float>* bassCabVoice = nullptr;
+    std::atomic<float>* bassCabMic = nullptr;
+    std::atomic<float>* bassCabLevel = nullptr;
+    std::atomic<float>* bassBoardOrder = nullptr;
   } paramRefs;
   void resolveParamRefs();
 
@@ -1614,6 +1654,15 @@ private:
   BassDrive::Params cacheBassDrive;
   bool cacheBassPreampOn = false;
   BassPreamp::Params cacheBassPreamp;
+  bool cacheBassOctOn = false;
+  BassOctaver::Params cacheBassOct;
+  bool cacheBassSynthOn = false;
+  BassMicrosynth::Params cacheBassSynth;
+  int cacheBassAmpSource = 0;  // 0 = TONE3000 capture chain, 1 = classic head
+  BassHead::Params cacheBassHead;
+  bool cacheBassCabOn = false;
+  BassCabinet::Params cacheBassCab;
+  int cacheBassBoardOrder = 0;  // permutation index, see BassBoardOrder.h
 
   void updateEqCoefficients();
   void updateCachedParameters();
