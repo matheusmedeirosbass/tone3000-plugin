@@ -34,7 +34,7 @@ std::vector<float> runMono(const std::vector<float>& in, Fx& fx) {
 // Single-bin DFT magnitude (Goertzel), steady-state tail only.
 double binMag(const std::vector<float>& x, double freq) {
   const size_t start = x.size() / 2;
-  const double w = 2 * M_PI * freq / kFs;
+  const double w = 2 * 3.14159265358979323846 * freq / kFs;
   const double coeff = 2 * std::cos(w);
   double s1 = 0, s2 = 0;
   for (size_t i = start; i < x.size(); ++i) {
