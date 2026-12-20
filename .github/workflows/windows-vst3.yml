@@ -48,6 +48,6 @@ jobs:
       - name: Upload VST3 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TONE3000-estacao-baixo-windows-x64-vst3
-          path: build/plugin/TONE3000_artefacts/${{ env.BUILD_TYPE }}/VST3/TONE3000.vst3
+          name: EstacaoBaixo-windows-x64-vst3
+          path: build/plugin/TONE3000_artefacts/${{ env.BUILD_TYPE }}/VST3/EstacaoBaixo.vst3
           if-no-files-found: error
