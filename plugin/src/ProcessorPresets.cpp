@@ -124,6 +124,9 @@ juce::var TONE3000Processor::savePreset(const juce::String& rawName) {
     }
   }
   preset.appendChild(params, nullptr);
+  // Embedded external cabinet IR bytes (phase 3): the preset carries its
+  // cab IR to any machine, like the embedded model bytes above.
+  preset.appendChild(cabIrToValueTree(), nullptr);
 
   const PresetManager::Info info = presetManager.save(name, preset);
   if (info.id.isEmpty())
@@ -359,6 +362,9 @@ void TONE3000Processor::applyPreset(const juce::String& presetId, const juce::Va
   // Under the mute, after the splice: the outgoing rig never plays with the
   // incoming rig's settings.
   applyPresetParameters(preset.getChildWithName("Params"));
+  // External cabinet IR embedded in the preset (absent in older presets:
+  // clears the current IR; the voice parameter already landed above).
+  restoreCabIrFromTree(preset.getChildWithName("BassCabIr"));
 
   juce::Logger::writeToLog(
       "[Presets] Loaded preset: " + activePresetName +
@@ -497,6 +503,7 @@ bool TONE3000Processor::resetToDefault() {
   retired.clear();
 
   applyPresetParameters({});  // every parameter to its default
+  clearCabIr();
 
   juce::Logger::writeToLog("[Presets] Reset to default");
   // The active preset is gone, so the host program index fell back (see

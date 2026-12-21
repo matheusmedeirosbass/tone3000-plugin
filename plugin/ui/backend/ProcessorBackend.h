@@ -68,6 +68,9 @@ public:
   bool setBlockSpectrumEnabled(const std::string& blockId, bool enabled) override;
   juce::var getBlockSpectrum(const std::string& blockId) override;
 
+  juce::var loadCabIr(const juce::File& file) override;
+  juce::String cabIrName() override;
+
   juce::var getPresetList() override;
   juce::var savePreset(const juce::String& name) override;
   bool loadPreset(const juce::String& presetId) override;

@@ -1,8 +1,11 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <cmath>
+#include <memory>
 
+#include "BassCabIr.h"
 #include "BassPreStage.h"
 
 /**
@@ -19,14 +22,10 @@
  * the classic growl is Gain + Master pushed together. Defaults are
  * noon/unity-safe; nothing explodes unasked.
  *
- * Cabinet: filter-network voices (not convolution): each voice is a
- * high-pass (cabinet thump floor), a low-mid resonance peak, and a
- * steep 3-pole low-pass rolloff where a real bass cab gives up, plus
- * a microphone/presence blend that mixes a brighter parallel path.
- * Voices: 8x10 "fridge" (dark, deep), 4x10 (balanced), 1x15 (round,
- * soft top), DI (no cabinet). Runs after whichever amp source is
- * selected; after a NAM capture that already includes an IR the user
- * can bypass it (its own power switch).
+ * Cabinet: see BassCabinet below -- built-in filter-network voices with
+ * phase-3 character/pressure, DI, and an external-IR convolution voice.
+ * Runs after whichever amp source is selected; after a NAM capture that
+ * already includes an IR the user can bypass it (its own power switch).
  */
 
 namespace basspre {
@@ -192,33 +191,62 @@ private:
   basspre::Smoothed gain{5, 5}, master{5, 5}, bassDb{0, 0}, midDb{0, 0}, trebleDb{0, 0};
 };
 
+/**
+ * Cabinet block. Built-in voices are filter networks with real character
+ * (phase-3 voicing: Matheus heard the phase-2 voices as "fraquinho",
+ * barely changing the sound, with no 8x10 pressure):
+ *  - 8x10: wall of pressure -- +6 dB bump at 80 Hz, low-mid body, scooped
+ *    mids, dark 10"-without-tweeter top (3-pole rolloff ~3.2 kHz) and the
+ *    most speaker breakup when pushed.
+ *  - 4x10: articulated -- smaller bump, presence lift, brighter top.
+ *  - 1x15: round and deep -- bump lower (62 Hz), mids well back, soft top.
+ *  - DI: direct, no colour (level only).
+ *  - IR externo: real convolution (juce::dsp::Convolution, zero-latency
+ *    engine, same as the TONE3000 chain IRs) of a user .wav loaded via
+ *    BassCabIr.h; resampled to the session rate by the convolver, energy-
+ *    normalised (gain clamped 0.25..4) so it neither explodes nor
+ *    vanishes, silence-trimmed at the edges. Switching back to a built-in
+ *    voice keeps the loaded IR. With no IR loaded the external voice
+ *    falls back to DI level (never silence, never a blast).
+ * Mic moves the character audibly: left = darker/fatter (lower rolloff,
+ * more bump, less presence), right = presence/attack (rolloff opens,
+ * presence shelf up, brighter parallel path). Per-voice compensation
+ * gains keep switching cabs from jumping in level while the weight
+ * differences stay obvious. Measured curves: FASE3.md.
+ */
 class BassCabinet {
 public:
   static constexpr int kMaxChannels = 2;
-  enum Voice { kFridge810 = 0, kCab410 = 1, kCab115 = 2, kDi = 3 };
+  enum Voice { kFridge810 = 0, kCab410 = 1, kCab115 = 2, kDi = 3, kExternalIr = 4 };
   struct Params {
     int voice = kFridge810;
-    float mic = 0.4f;    // 0..1 presence / mic position blend
+    float mic = 0.4f;    // 0..1 dark/fat .. presence/attack
     float level = 0.8f;  // 0..1
   };
 
-  void prepare(double newSampleRate) {
+  void prepare(double newSampleRate, int maxBlockSize = 512) {
     sampleRate = newSampleRate;
+    maxBlock = juce::jlimit(32, 8192, maxBlockSize);
     paramCoeff = basspre::onePoleCoeff(10.0f, sampleRate);
     mic.snap(mic.target);
     level.snap(level.target);
     paramsPrimed = false;
+    if (externalIr.isValid())
+      convolver = buildConvolver(externalIr, sampleRate, maxBlock);
     reset();
   }
   void reset() {
     for (auto& c : channels) {
-      c.hp.reset(); c.bump.reset();
+      c.hp.reset(); c.bump.reset(); c.body.reset(); c.scoop.reset(); c.pres.reset();
       c.lp[0] = c.lp[1] = c.lp[2] = 0.0f;
       c.brightLp = 0;
+      c.irLp = 0;
     }
+    if (convolver != nullptr)
+      convolver->reset();
   }
   void setParams(const Params& p) {
-    voice = juce::jlimit(0, 3, p.voice);
+    voice = juce::jlimit(0, 4, p.voice);
     mic.target = juce::jlimit(0.0f, 1.0f, p.mic);
     level.target = juce::jlimit(0.0f, 1.0f, p.level);
     if (!paramsPrimed) {
@@ -227,55 +255,193 @@ public:
       paramsPrimed = true;
     }
   }
+
+  // --- External IR -----------------------------------------------------
+  // Build a ready-to-run convolver off the audio thread (FFT setup +
+  // install-fade elapse on silence, like the chain model loader), then
+  // installExternalIr() swaps it in. The processor holds its chain lock
+  // for the swap; tests call both back to back.
+  static std::unique_ptr<juce::dsp::Convolution> buildConvolver(const basscabir::IrData& ir,
+                                                                double sessionSampleRate,
+                                                                int maxBlockSize) {
+    auto conv = std::make_unique<juce::dsp::Convolution>();
+    juce::AudioBuffer<float> kernel = ir.samples;
+    // Energy normalisation: scale so the IR's total energy is ~unity
+    // (a delta IR stays a delta), gain clamped so a whisper-quiet or
+    // clipped file cannot explode or vanish.
+    double energy = 0.0;
+    for (int ch = 0; ch < kernel.getNumChannels(); ++ch) {
+      const float* s = kernel.getReadPointer(ch);
+      for (int i = 0; i < kernel.getNumSamples(); ++i)
+        energy += static_cast<double>(s[i]) * s[i];
+    }
+    energy /= juce::jmax(1, kernel.getNumChannels());
+    const float normGain =
+        energy > 0.0 ? juce::jlimit(0.25f, 4.0f, static_cast<float>(1.0 / std::sqrt(energy)))
+                     : 1.0f;
+    kernel.applyGain(normGain);
+    const bool stereo = kernel.getNumChannels() > 1;
+    conv->loadImpulseResponse(std::move(kernel), ir.sampleRate,
+                              stereo ? juce::dsp::Convolution::Stereo::yes
+                                     : juce::dsp::Convolution::Stereo::no,
+                              juce::dsp::Convolution::Trim::yes,
+                              juce::dsp::Convolution::Normalise::no);
+    const juce::dsp::ProcessSpec spec{sessionSampleRate,
+                                      static_cast<juce::uint32>(juce::jlimit(32, 8192, maxBlockSize)),
+                                      2};
+    conv->prepare(spec);
+    // Elapse JUCE's ~50 ms install crossfade on silence so the engine is
+    // deterministically full-wet when it goes live (loader pattern).
+    juce::AudioBuffer<float> silence(2, static_cast<int>(spec.maximumBlockSize));
+    silence.clear();
+    const int warmup = static_cast<int>(sessionSampleRate * 0.15);
+    for (int done = 0; done < warmup; done += static_cast<int>(spec.maximumBlockSize)) {
+      juce::AudioBuffer<float> chunk = silence;
+      juce::dsp::AudioBlock<float> block(chunk);
+      conv->process(juce::dsp::ProcessContextReplacing<float>(block));
+    }
+    return conv;
+  }
+  void installExternalIr(basscabir::IrData ir,
+                         std::unique_ptr<juce::dsp::Convolution> readyConvolver) {
+    externalIr = std::move(ir);
+    convolver = std::move(readyConvolver);
+  }
+  // Convenience for single-threaded callers (tests): build + install.
+  void loadExternalIr(basscabir::IrData ir) {
+    auto ready = buildConvolver(ir, sampleRate, maxBlock);
+    installExternalIr(std::move(ir), std::move(ready));
+  }
+  void clearExternalIr() {
+    externalIr = {};
+    convolver.reset();
+  }
+  bool hasExternalIr() const { return externalIr.isValid() && convolver != nullptr; }
+  juce::String externalIrName() const { return externalIr.name; }
+  int externalIrLatencySamples() const {
+    return convolver != nullptr ? convolver->getLatency() : 0;
+  }
+
   void process(juce::AudioBuffer<float>& buffer) {
-    if (voice == kDi) {
+    const int numChannels = juce::jmin(buffer.getNumChannels(), kMaxChannels);
+    const int numSamples = buffer.getNumSamples();
+    if (voice == kDi || (voice == kExternalIr && !hasExternalIr())) {
       buffer.applyGain(level.next(paramCoeff) * 1.25f);
       return;
     }
-    struct VoiceSpec { float hpHz, bumpHz, bumpDb, lpHz; };
+    if (voice == kExternalIr) {
+      processExternalIr(buffer, numChannels, numSamples);
+      return;
+    }
+    struct VoiceSpec {
+      float hpHz, hpDb, bumpHz, bumpDb, bodyHz, bodyDb, scoopHz, scoopDb, presHz, presDb, lpHz,
+          breakup, compGain;
+    };
     static constexpr VoiceSpec specs[3] = {
-        {32.0f, 85.0f, 3.5f, 3600.0f},   // 8x10 fridge: deep, dark
-        {40.0f, 100.0f, 2.5f, 5200.0f},  // 4x10: balanced
-        {36.0f, 75.0f, 3.0f, 2900.0f},   // 1x15: round, soft top
+        // 8x10 fridge: pressure, body, scooped mids, dark top, most breakup.
+        {30.0f, -5.0f, 80.0f, 6.0f, 180.0f, 3.0f, 650.0f, -3.0f, 2600.0f, -2.0f, 3200.0f, 0.32f,
+         0.78f},
+        // 4x10: articulated, presence, brighter.
+        {38.0f, -5.0f, 100.0f, 3.5f, 230.0f, 1.5f, 700.0f, -1.0f, 1900.0f, 2.5f, 5400.0f, 0.18f,
+         0.86f},
+        // 1x15: round/deep, mids back, soft top.
+        {28.0f, -4.0f, 62.0f, 6.0f, 140.0f, 2.5f, 480.0f, -4.5f, 2200.0f, -3.5f, 2500.0f, 0.22f,
+         0.82f},
     };
     const auto& spec = specs[voice];
-    const auto hpC = basspre::peaking(sampleRate, spec.hpHz, 0.7f, -6.0f);
-    const auto bumpC = basspre::peaking(sampleRate, spec.bumpHz, 0.9f, spec.bumpDb);
-    const float lpCoeff = 1.0f - std::exp(-juce::MathConstants<float>::twoPi * spec.lpHz /
-                                          (float)sampleRate);
+    // Mic at block rate for coefficients; level stays per-sample.
+    const float micAmt = mic.next(
+        1.0f - std::pow(1.0f - paramCoeff, static_cast<float>(juce::jmax(1, numSamples))));
+    const auto hpC = basspre::peaking(sampleRate, spec.hpHz, 0.7f, spec.hpDb);
+    const auto bumpC =
+        basspre::peaking(sampleRate, spec.bumpHz, 0.8f, spec.bumpDb * (1.2f - 0.45f * micAmt));
+    const auto bodyC = basspre::peaking(sampleRate, spec.bodyHz, 0.9f, spec.bodyDb);
+    const auto scoopC = basspre::peaking(sampleRate, spec.scoopHz, 0.9f, spec.scoopDb);
+    const auto presC =
+        basspre::peaking(sampleRate, spec.presHz, 0.9f, spec.presDb + (micAmt - 0.4f) * 6.0f);
+    const float lpHz = spec.lpHz * (0.55f + 1.1f * micAmt);
+    const float lpCoeff = 1.0f - std::exp(-juce::MathConstants<float>::twoPi * lpHz /
+                                          static_cast<float>(sampleRate));
     const float brightCoeff = 1.0f - std::exp(-juce::MathConstants<float>::twoPi * 8500.0f /
-                                              (float)sampleRate);
-    const int numChannels = juce::jmin(buffer.getNumChannels(), kMaxChannels);
-    const int numSamples = buffer.getNumSamples();
+                                              static_cast<float>(sampleRate));
+    const float brightBlend = 0.10f + 0.50f * micAmt;
+    const float breakupK = 1.0f + 2.0f * spec.breakup;
     for (int i = 0; i < numSamples; ++i) {
-      const float micAmt = mic.next(paramCoeff);
-      const float lvl = level.next(paramCoeff) * 1.25f;
+      const float lvl = level.next(paramCoeff) * 1.25f * spec.compGain;
       for (int ch = 0; ch < numChannels; ++ch) {
         auto& c = channels[static_cast<size_t>(ch)];
         float x = buffer.getSample(ch, i);
         x = c.hp.process(x, hpC);
         x = c.bump.process(x, bumpC);
+        x = c.body.process(x, bodyC);
+        // Speaker breakup/compression when pushed.
+        x = x * (1.0f - spec.breakup) + std::tanh(x * breakupK) / breakupK * spec.breakup * 1.6f;
+        x = c.scoop.process(x, scoopC);
+        x = c.pres.process(x, presC);
         c.brightLp += brightCoeff * (x - c.brightLp);
         float dark = x;
         for (int s = 0; s < 3; ++s) {
           c.lp[s] += lpCoeff * (dark - c.lp[s]);
           dark = c.lp[s];
         }
-        buffer.setSample(ch, i, (dark * (1.0f - micAmt * 0.55f) + c.brightLp * micAmt * 0.55f) * lvl);
+        buffer.setSample(ch, i, (dark * (1.0f - brightBlend) + c.brightLp * brightBlend) * lvl);
       }
     }
   }
 
 private:
+  void processExternalIr(juce::AudioBuffer<float>& buffer, int numChannels, int numSamples) {
+    // Mono input into a stereo-prepared convolver: duplicate to a scratch
+    // stereo view via the second channel pointer trick is unsafe, so mono
+    // runs through a small stack copy in chunks.
+    const float micAmt = mic.next(
+        1.0f - std::pow(1.0f - paramCoeff, static_cast<float>(juce::jmax(1, numSamples))));
+    const float lvl = level.next(paramCoeff) * 1.25f;
+    const float lpCoeff = 1.0f - std::exp(-juce::MathConstants<float>::twoPi * 2500.0f /
+                                          static_cast<float>(sampleRate));
+    for (int start = 0; start < numSamples; start += maxBlock) {
+      const int chunk = juce::jmin(maxBlock, numSamples - start);
+      if (numChannels >= 2) {
+        juce::dsp::AudioBlock<float> block(buffer.getArrayOfWritePointers(), 2,
+                                           static_cast<size_t>(start),
+                                           static_cast<size_t>(chunk));
+        convolver->process(juce::dsp::ProcessContextReplacing<float>(block));
+      } else {
+        // Mono: run the single channel (convolver prepared for 2 channels
+        // accepts a 1-channel block; JUCE maps it through channel 0).
+        juce::dsp::AudioBlock<float> block(buffer.getArrayOfWritePointers(), 1,
+                                           static_cast<size_t>(start),
+                                           static_cast<size_t>(chunk));
+        convolver->process(juce::dsp::ProcessContextReplacing<float>(block));
+      }
+    }
+    // Mic = presence blend after the IR; Level as on the built-in voices.
+    for (int i = 0; i < numSamples; ++i) {
+      for (int ch = 0; ch < numChannels; ++ch) {
+        auto& c = channels[static_cast<size_t>(ch)];
+        const float x = buffer.getSample(ch, i);
+        c.irLp += lpCoeff * (x - c.irLp);
+        // Unity at low frequencies for every Mic position; Mic only
+        // trades top-end presence (1.0 = the IR exactly as loaded).
+        const float y = c.irLp * (1.0f - micAmt) * 0.9f + x * (0.1f + micAmt * 0.9f);
+        buffer.setSample(ch, i, y * lvl);
+      }
+    }
+  }
+
   struct Channel {
-    basspre::Biquad hp, bump;
+    basspre::Biquad hp, bump, body, scoop, pres;
     float lp[3] = {0, 0, 0};
     float brightLp = 0;
+    float irLp = 0;
   };
   double sampleRate = 48000.0;
+  int maxBlock = 512;
   float paramCoeff = 0.01f;
   int voice = kFridge810;
   bool paramsPrimed = false;
   std::array<Channel, kMaxChannels> channels;
   basspre::Smoothed mic{0.4f, 0.4f}, level{0.8f, 0.8f};
+  basscabir::IrData externalIr;
+  std::unique_ptr<juce::dsp::Convolution> convolver;
 };

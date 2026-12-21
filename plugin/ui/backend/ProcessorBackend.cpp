@@ -157,6 +157,12 @@ juce::var ProcessorBackend::getBlockSpectrum(const std::string& blockId) {
   return processor_.getBlockSpectrum(blockId);
 }
 
+// External cabinet IR
+juce::var ProcessorBackend::loadCabIr(const juce::File& file) {
+  return processor_.loadCabIrFile(file);
+}
+juce::String ProcessorBackend::cabIrName() { return processor_.getCabIrName(); }
+
 // Presets
 juce::var ProcessorBackend::getPresetList() { return processor_.getPresetList(); }
 juce::var ProcessorBackend::savePreset(const juce::String& name) {

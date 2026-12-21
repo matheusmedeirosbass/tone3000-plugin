@@ -548,7 +548,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
       juce::ParameterID{"bassCabOn", 90}, "Cabinet On", false));
   layout.add(std::make_unique<juce::AudioParameterChoice>(
       juce::ParameterID{"bassCabVoice", 91}, "Cabinet Voice",
-      juce::StringArray{"8x10", "4x10", "1x15", "DI (no cab)"}, 0));
+      juce::StringArray{"8x10", "4x10", "1x15", "DI (no cab)", "IR externo"}, 0));
   layout.add(normParam("bassCabMic", 92, 0.4f));
   layout.add(normParam("bassCabLevel", 93, 0.8f));
   {
@@ -1169,7 +1169,7 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   bassDrive.prepare(sampleRate);
   bassPreamp.prepare(sampleRate);
   bassHead.prepare(sampleRate);
-  bassCab.prepare(sampleRate);
+  bassCab.prepare(sampleRate, juce::jmin(samplesPerBlock, 512));
 
   // Chain-edit fade: host-rate. Primed audible normally, but a device can
   // start while a fade session holds the chain (launch: state restore arms

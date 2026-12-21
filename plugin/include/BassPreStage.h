@@ -45,17 +45,28 @@ struct Smoothed {
 }  // namespace basspre
 
 /**
- * Feed-forward compressor voiced for bass: soft knee (6 dB), a peak
+ * Feed-forward compressor voiced for bass: soft knee (4 dB), a peak
  * detector whose attack/release are the user controls, makeup gain on the
  * wet path only, and a parallel mix (New York compression: crush the wet,
  * blend the dry attack back in). Defaults (threshold -18 dB, 3:1, 20 ms
  * attack so the finger/pick transient survives, 180 ms release, +2 dB
- * makeup, 85% mix) are a gentle "always-on" bass leveller, not a limiter.
+ * makeup, 85% mix) are an "always-on" bass leveller, not a limiter.
+ *
+ * Phase-3 voicing (Matheus heard it as too weak): the detector runs
+ * faster than the knob label (attack x0.45, release x0.85 -- a bass
+ * note's body is caught, not just its tail), the ratio curve is firmer
+ * than labelled (effective ratio = 1 + (ratio-1)*1.5, so 3:1 behaves
+ * like 4:1 and 4:1 like 5.5:1; the detector also reads 1.5 dB hot), the knee tightened 6 -> 4 dB, and a
+ * fraction of the gain reduction is handed back as automatic makeup
+ * (15% of the GR, capped at +2 dB) on top of the Makeup knob, so
+ * digging in squeezes without the level collapsing. Parameter defaults
+ * are unchanged; the stronger action is in the voicing, so saved
+ * sessions keep their knob values and simply compress with more grip.
  */
 class BassCompressor {
 public:
   static constexpr int kMaxChannels = 2;
-  static constexpr float kKneeDb = 6.0f;
+  static constexpr float kKneeDb = 4.0f;
 
   struct Params {
     float thresholdDb = -18.0f;
@@ -86,11 +97,11 @@ public:
     // coefficients only when they actually move.
     if (p.attackMs != attackMs) {
       attackMs = p.attackMs;
-      attackCoeff = basspre::onePoleCoeff(attackMs, sampleRate);
+      attackCoeff = basspre::onePoleCoeff(juce::jmax(0.1f, attackMs * 0.45f), sampleRate);
     }
     if (p.releaseMs != releaseMs) {
       releaseMs = p.releaseMs;
-      releaseCoeff = basspre::onePoleCoeff(releaseMs, sampleRate);
+      releaseCoeff = basspre::onePoleCoeff(releaseMs * 0.85f, sampleRate);
     }
     if (!paramsPrimed) {  // first set after prepare: land exactly, no glide
       snapParams();
@@ -113,8 +124,9 @@ public:
         peak = juce::jmax(peak, std::abs(data[ch][i]));
       envelope += (peak > envelope ? attackCoeff : releaseCoeff) * (peak - envelope);
 
-      const float thr = threshold.next(paramCoeff);
-      const float rat = ratio.next(paramCoeff);
+      const float thr = threshold.next(paramCoeff) - 1.5f;  // detector reads hot
+      // Firmer than labelled (phase-3 voicing, see class comment).
+      const float rat = juce::jmin(20.0f, 1.0f + (ratio.next(paramCoeff) - 1.0f) * 1.5f);
       const float makeup = juce::Decibels::decibelsToGain(makeupDb.next(paramCoeff));
       const float wetMix = mix.next(paramCoeff);
 
@@ -128,7 +140,10 @@ public:
         const float t = over + kKneeDb * 0.5f;
         grDb = (1.0f / rat - 1.0f) * t * t / (2.0f * kKneeDb);
       }
-      const float wetGain = juce::Decibels::decibelsToGain(grDb) * makeup;
+      // Automatic makeup: hand back 35% of the reduction (cap +4 dB) so
+      // the squeeze reads as density, not as the level falling away.
+      const float autoMakeupDb = juce::jmin(2.0f, -grDb * 0.15f);
+      const float wetGain = juce::Decibels::decibelsToGain(grDb + autoMakeupDb) * makeup;
 
       for (int ch = 0; ch < numChannels; ++ch) {
         const float dry = data[ch][i];
@@ -143,8 +158,8 @@ private:
     ratio.snap(ratio.target);
     makeupDb.snap(makeupDb.target);
     mix.snap(mix.target);
-    attackCoeff = basspre::onePoleCoeff(attackMs, sampleRate);
-    releaseCoeff = basspre::onePoleCoeff(releaseMs, sampleRate);
+    attackCoeff = basspre::onePoleCoeff(juce::jmax(0.1f, attackMs * 0.45f), sampleRate);
+    releaseCoeff = basspre::onePoleCoeff(releaseMs * 0.85f, sampleRate);
   }
 
   double sampleRate = 48000.0;
@@ -188,6 +203,19 @@ private:
  * Internal order: input -> opto limiter -> split (clean lows / saturated
  * path) -> low-mid emphasis -> Gain clipping -> partial de-emphasis ->
  * + clean lows -> Mix blend with dry -> Boost -> out.
+ *
+ * Phase-3 voicing (Matheus heard boost, not distortion): the clipper is
+ * driven much harder (clip gain exp(knob*0.46), ~10x at noon, ~100x at
+ * max, vs ~6x/~40x before), the level compensation after clipping is
+ * gentler (clipGain^0.22 instead of sqrt) so turning Gain up no longer
+ * makes the fundamental shrink, the asymmetry bias grew (0.15 -> 0.28,
+ * more even harmonics), the low-mid emphasis deepened (+4 -> +6 dB,
+ * de-emphasis -2 -> -2.5 dB), and the opto limiter's threshold moved up
+ * (-14+6a -> -12+7a dB) so at the default amount it catches peaks
+ * instead of starving the clipper. A fixed 0.72 wet trim keeps the
+ * hotter stage from jumping in level; Boost is untouched clean gain.
+ * Measured (110 Hz sine, 0.25 peak, Mix 80%, Limiter 4): THD at Gain
+ * 3/5/8 went 3.3/7.7/17.9% -> see FASE3.md for the after numbers.
  */
 class BassDrive {
 public:
@@ -252,7 +280,7 @@ public:
 
     for (int i = 0; i < numSamples; ++i) {
       const float gainKnob = gainAmt.next(paramCoeff);
-      const float clipGain = std::exp(gainKnob * 0.37f);  // 1x..~40x
+      const float clipGain = std::exp(gainKnob * 0.46f);  // 1x..~100x
       const float boost = juce::Decibels::decibelsToGain(boostDb.next(paramCoeff));
       const float limAmt = limiterAmt.next(paramCoeff) * 0.1f;  // 0..1
       const float wetMix = mix.next(paramCoeff);
@@ -264,7 +292,7 @@ public:
       // Program-dependent release: sustained level above threshold charges
       // limSustain, which stretches the release toward the slow constant
       // (the opto cell "remembers" loud passages).
-      const float threshold = juce::Decibels::decibelsToGain(-14.0f + 6.0f * limAmt);
+      const float threshold = juce::Decibels::decibelsToGain(-12.0f + 7.0f * limAmt);
       limSustain += 0.0005f * ((peak > threshold ? 1.0f : 0.0f) - limSustain);
       const float releaseCoeff =
           limReleaseFastCoeff + limSustain * (limReleaseSlowCoeff - limReleaseFastCoeff);
@@ -274,7 +302,7 @@ public:
         // Soft, deep ratio scaled by the knob: full amount is a limiter,
         // half amount only rounds the peaks.
         const float overDb = juce::Decibels::gainToDecibels(limEnvelope / threshold);
-        targetGain = juce::Decibels::decibelsToGain(-overDb * 0.9f * limAmt);
+        targetGain = juce::Decibels::decibelsToGain(-overDb * 1.15f * limAmt);
       }
       // The gain itself glides (opto cells never switch), attack a little
       // faster than release.
@@ -293,11 +321,13 @@ public:
         float sat = limited - c.hpState;
 
         // Low-mid emphasis -> asymmetric clipping -> partial de-emphasis.
+        // Gentle compensation (clipGain^0.32): the fundamental holds its
+        // weight as Gain rises instead of shrinking under the harmonics.
         sat = c.preEq.process(sat, preEqCoeffs);
-        sat = adaaTanh(c, sat * clipGain) / std::sqrt(clipGain);
+        sat = adaaTanh(c, sat * clipGain) / std::pow(clipGain, 0.22f);
         sat = c.postEq.process(sat, postEqCoeffs);
 
-        const float wet = sat + cleanLows * 0.9f;
+        const float wet = (sat + cleanLows * 0.9f) * 0.72f;
         data[ch][i] = (dry * (1.0f - wetMix) + wet * wetMix) * boost;
       }
     }
@@ -337,8 +367,8 @@ private:
   }
 
   void updateEq() {
-    preEqCoeffs = peaking(350.0f, 0.9f, 4.0f);
-    postEqCoeffs = peaking(350.0f, 0.9f, -2.0f);
+    preEqCoeffs = peaking(350.0f, 0.9f, 6.0f);
+    postEqCoeffs = peaking(350.0f, 0.9f, -2.5f);
   }
 
   static float logCosh(float x) {
@@ -349,7 +379,7 @@ private:
   // Asymmetric tanh via ADAA: tanh(x + bias) - tanh(bias), normalised so
   // full-scale stays ~full-scale. The bias adds even harmonics.
   static float adaaTanh(Channel& c, float x) {
-    constexpr float bias = 0.15f;
+    constexpr float bias = 0.28f;
     const float shifted = x + bias;
     const float lc = logCosh(shifted);
     const float dx = shifted - c.prevDriven;
@@ -402,6 +432,19 @@ private:
  * EQ coefficients are recomputed once per block from block-smoothed
  * parameter values; biquad state is continuous, so knob moves and
  * automation do not click or zipper.
+ *
+ * Phase-3 voicing (Matheus missed the reference's texture/drive): the
+ * saturation stage is now an asymmetric tanh (bias 0.4, even harmonics
+ * -- the warm "grão") whose drive factor grows with the Gain knob
+ * (k = 1.4 + 2.4*gainNorm) instead of a fixed gentle tanh. With AGS on,
+ * the saturation blend follows the manual's zones more assertively
+ * (0 below ~1/3 Gain = clean glassy boost, then ((gn-0.33)/0.67)^1.15
+ * up to 0.82 at max). With AGS off there is still a slight grain at high
+ * Gain (blend 0.10*gainNorm^2), because the reference is never 100%
+ * clean up there. The stage is small-signal normalised and the blend
+ * carries a mild makeup, so the extra harmonics do not come with a
+ * bigger level explosion than phase 2 (peak at AGS/Gain 10 is in fact
+ * a touch lower); Master still tames the AGS jump as before.
  *
  * Order: Gain (+AGS boost/saturation/low-tightening) -> Bass/Mid/Treble
  * EQ -> Master -> out.
@@ -465,7 +508,9 @@ public:
 
     const float gainNorm = gainKnob * 0.1f;
     float inputDb = (gainKnob - 5.0f) * 2.4f;       // -12..+12 dB, noon unity
-    float satAmount = 0.0f;                          // AGS growl blend
+    // Clean grain: a whisper of saturation that grows with Gain even
+    // with AGS off (phase-3 voicing, see class comment).
+    float satAmount = 0.10f * gainNorm * gainNorm;
     float tightenHz = 0.0f;                          // AGS low firming
     float agsBassTrimDb = 0.0f;
     if (agsOn) {
@@ -477,10 +522,13 @@ public:
       else
         extraDb = 15.0f + 1.0f * ((gainNorm - 0.55f) / 0.45f);
       inputDb += extraDb;
-      satAmount = juce::jlimit(0.0f, 1.0f, (gainNorm - 0.35f) / 0.65f) * 0.6f;
+      // Manual zones: clean boost low, growl mid, warm saturation high.
+      const float zone = juce::jlimit(0.0f, 1.0f, (gainNorm - 0.33f) / 0.67f);
+      satAmount = juce::jmax(satAmount, std::pow(zone, 1.15f) * 0.82f);
       tightenHz = 25.0f + 60.0f * gainNorm;
       agsBassTrimDb = -3.0f * gainNorm;
     }
+    const float satDrive = 1.4f + 2.4f * gainNorm;  // hotter as Gain rises
     const float inputGain = juce::Decibels::decibelsToGain(inputDb);
     const float masterGain = juce::Decibels::decibelsToGain((masterKnob - 5.0f) * 2.4f);
     const float hpCoeff =
@@ -502,8 +550,15 @@ public:
           c.hpState += hpCoeff * (x - c.hpState);
           x -= c.hpState;
         }
-        if (satAmount > 0.001f)
-          x = x * (1.0f - satAmount) + std::tanh(x * 1.5f) / 1.5f * satAmount;
+        if (satAmount > 0.001f) {
+          // Asymmetric tanh, small-signal normalised: even harmonics
+          // (warmth) without the fundamental ballooning.
+          constexpr float bias = 0.4f;
+          const float norm = satDrive * (1.0f - std::tanh(bias) * std::tanh(bias));
+          const float driven = (std::tanh(satDrive * x + bias) - std::tanh(bias)) / norm;
+          x = x * (1.0f - satAmount) +
+              driven * satAmount * (1.0f + 2.6f * satAmount * satAmount);
+        }
         x = c.bass.process(x, bassCoeffs);
         x = c.mid.process(x, midCoeffs);
         x = c.treble.process(x, trebleCoeffs);

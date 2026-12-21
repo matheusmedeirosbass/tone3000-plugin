@@ -312,6 +312,9 @@ void TONE3000Processor::getStateInformation(juce::MemoryBlock& destData) {
     // (see serializeChainToTree for what qualifies).
     state.appendChild(captureChainSnapshot(true), nullptr);
   }
+  // Embedded external cabinet IR bytes (phase 3), so the project reopens
+  // with its cab IR on any machine.
+  state.appendChild(cabIrToValueTree(), nullptr);
 
   // Magic-prefixed binary ValueTree stream. Binary rather than XML so the
   // embedded model bytes go out verbatim; Base64 in XML costs 100+ ms per
@@ -363,6 +366,10 @@ void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
     parameters.replaceState(parameterState);
     DBG("Parameters restored from state");
   }
+
+  // External cabinet IR embedded in the state (absent in older projects:
+  // clears any IR from the previous session, like the MIDI map above).
+  restoreCabIrFromTree(state.getChildWithName("BassCabIr"));
 
   inputMode.store(static_cast<int>(
       inputModeFromString(state.getProperty("inputMode").toString())));
@@ -422,4 +429,103 @@ void TONE3000Processor::setStateInformation(const void* data, int sizeInBytes) {
     updateHostDisplay(ChangeDetails{}.withProgramChanged(true));
 
   DBG("Plugin state restored successfully");
+}
+
+// #############################
+// EXTERNAL CABINET IR (Caixa block, phase 3)
+// #############################
+// The IR's original file bytes ride session state and internal presets
+// (tree "BassCabIr": name + binary data), so both reopen offline on any
+// machine. Validation lives in BassCabIr.h; a rejected file changes
+// nothing. The convolver is built off-lock and swapped under chainMutex,
+// the same lock the audio thread holds while the cabinet processes.
+
+juce::var TONE3000Processor::loadCabIrFile(const juce::File& file) {
+  juce::MemoryBlock bytes;
+  if (!file.loadFileAsData(bytes)) {
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("error", "Nao consegui abrir esse arquivo.");
+    return obj.get();
+  }
+  return loadCabIrData(std::move(bytes), file.getFileName());
+}
+
+juce::var TONE3000Processor::loadCabIrData(juce::MemoryBlock bytes, const juce::String& name) {
+  basscabir::IrData ir;
+  juce::String error;
+  if (!basscabir::decode(bytes.getData(), bytes.getSize(), name, ir, error)) {
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("error", error);
+    return obj.get();
+  }
+  const double sessionRate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
+  auto convolver = BassCabinet::buildConvolver(ir, sessionRate, 512);
+  {
+    juce::ScopedLock lock(chainMutex);
+    bassCab.installExternalIr(ir, std::move(convolver));
+    bassCabIrBytes = std::move(bytes);
+    bassCabIrName = name;
+  }
+  // Select the external voice (gestured, like a user edit).
+  if (auto* voice = parameters.getParameter("bassCabVoice")) {
+    voice->beginChangeGesture();
+    voice->setValueNotifyingHost(voice->convertTo0to1(
+        static_cast<float>(BassCabinet::kExternalIr)));
+    voice->endChangeGesture();
+  }
+  juce::Logger::writeToLog("[CabIR] Loaded external IR: " + name);
+  juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+  obj->setProperty("name", name);
+  return obj.get();
+}
+
+juce::String TONE3000Processor::getCabIrName() {
+  juce::ScopedLock lock(chainMutex);
+  return bassCabIrName;
+}
+
+bool TONE3000Processor::hasCabIr() {
+  juce::ScopedLock lock(chainMutex);
+  return bassCab.hasExternalIr();
+}
+
+juce::ValueTree TONE3000Processor::cabIrToValueTree() {
+  juce::ValueTree tree("BassCabIr");
+  juce::ScopedLock lock(chainMutex);
+  if (bassCabIrBytes.getSize() > 0) {
+    tree.setProperty("name", bassCabIrName, nullptr);
+    tree.setProperty("data", juce::var(bassCabIrBytes), nullptr);
+  }
+  return tree;
+}
+
+void TONE3000Processor::clearCabIr() {
+  juce::ScopedLock lock(chainMutex);
+  bassCab.clearExternalIr();
+  bassCabIrBytes.reset();
+  bassCabIrName.clear();
+}
+
+void TONE3000Processor::restoreCabIrFromTree(const juce::ValueTree& tree) {
+  const auto* raw = tree.isValid() ? tree.getProperty("data").getBinaryData() : nullptr;
+  if (raw == nullptr || raw->getSize() == 0) {
+    clearCabIr();
+    return;
+  }
+  basscabir::IrData ir;
+  juce::String error;
+  const juce::String name = tree.getProperty("name").toString();
+  if (!basscabir::decode(raw->getData(), raw->getSize(), name, ir, error)) {
+    // A damaged embedded IR must not break the session load: drop it and
+    // keep going (the external voice falls back to DI level).
+    juce::Logger::writeToLog("[CabIR] Embedded IR rejected on restore: " + error);
+    clearCabIr();
+    return;
+  }
+  const double sessionRate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
+  auto convolver = BassCabinet::buildConvolver(ir, sessionRate, 512);
+  juce::ScopedLock lock(chainMutex);
+  bassCab.installExternalIr(ir, std::move(convolver));
+  bassCabIrBytes = *raw;
+  bassCabIrName = name;
 }

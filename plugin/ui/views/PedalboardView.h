@@ -153,11 +153,15 @@ private:
     void mouseDown(const juce::MouseEvent& e) override;
 
   private:
+    void openIrChooser();
     Services& services_;
     ParamBinding power_, voice_;
     std::unique_ptr<ParamKnob> mic_, level_;
-    std::array<juce::Rectangle<int>, 4> voiceButtons_;
+    std::array<juce::Rectangle<int>, 5> voiceButtons_;
     juce::Rectangle<int> footswitch_;
+    juce::Rectangle<int> loadIrButton_;
+    std::unique_ptr<juce::FileChooser> irChooser_;
+    juce::String irError_;
   };
 
   void layoutPedals(bool animate);

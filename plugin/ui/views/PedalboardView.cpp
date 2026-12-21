@@ -480,25 +480,60 @@ void PedalboardView::CabBlock::paint(juce::Graphics& g) {
   g.setFont(Fonts::sans(15, true));
   g.drawText("Caixa", getLocalBounds().removeFromBottom(44).withTrimmedBottom(20),
              juce::Justification::centred, false);
-  static const char* labels[4] = {"8x10", "4x10", "1x15", "DI"};
-  const int sel = juce::roundToInt(voice_.normalised() * 3.0f);
+  static const char* labels[5] = {"8x10", "4x10", "1x15", "DI", "IR"};
+  const int sel = juce::roundToInt(voice_.normalised() * 4.0f);
   g.setFont(Fonts::sans(11, true));
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 5; ++i) {
     auto rct = voiceButtons_[static_cast<size_t>(i)];
     g.setColour(i == sel ? col(0xffc93a3a) : col(0xff33363e));
     g.fillRoundedRectangle(rct.toFloat(), 5.0f);
     g.setColour(kInkLight);
     g.drawText(labels[i], rct, juce::Justification::centred, false);
   }
+  // Load-IR button + loaded file name (or the rejection message).
+  g.setColour(col(0xff33363e));
+  g.fillRoundedRectangle(loadIrButton_.toFloat(), 5.0f);
+  g.setColour(kInkLight);
+  g.setFont(Fonts::sans(10, true));
+  g.drawText("Carregar IR", loadIrButton_, juce::Justification::centred, false);
+  const juce::String irName = services_.backend.cabIrName();
+  g.setFont(Fonts::mono(9));
+  if (irError_.isNotEmpty()) {
+    g.setColour(col(0xffe06c5a));
+    g.drawText(irError_, juce::Rectangle<int>{8, getHeight() - 60, getWidth() - 16, 14},
+               juce::Justification::centred, true);
+  } else if (irName.isNotEmpty()) {
+    g.setColour(kInkLight.withAlpha(0.75f));
+    g.drawText("IR: " + irName, juce::Rectangle<int>{8, getHeight() - 60, getWidth() - 16, 14},
+               juce::Justification::centred, true);
+  }
   drawFootswitch(g, footswitch_, power_.boolValue(), col(0xff37d67a));
 }
 void PedalboardView::CabBlock::resized() {
   const int y = getHeight() - 118;
-  for (int i = 0; i < 4; ++i)
-    voiceButtons_[static_cast<size_t>(i)] = {14 + i * 62, y, 56, 24};
-  mic_->setBounds(30, y + 34, 44, Knob::heightFor(36));
-  level_->setBounds(96, y + 34, 44, Knob::heightFor(36));
-  footswitch_ = {getWidth() - 62, y + 40, 30, 30};
+  for (int i = 0; i < 5; ++i)
+    voiceButtons_[static_cast<size_t>(i)] = {10 + i * 50, y, 46, 24};
+  mic_->setBounds(24, y + 34, 44, Knob::heightFor(36));
+  level_->setBounds(84, y + 34, 44, Knob::heightFor(36));
+  loadIrButton_ = {140, y + 40, 72, 24};
+  footswitch_ = {getWidth() - 48, y + 40, 30, 30};
+}
+void PedalboardView::CabBlock::openIrChooser() {
+  irChooser_ = std::make_unique<juce::FileChooser>("Carregar IR da caixa (.wav)", juce::File{},
+                                                   "*.wav;*.aif;*.aiff;*.flac");
+  juce::Component::SafePointer<CabBlock> self(this);
+  irChooser_->launchAsync(juce::FileBrowserComponent::openMode |
+                              juce::FileBrowserComponent::canSelectFiles,
+                          [self](const juce::FileChooser& chooser) {
+                            if (self == nullptr)
+                              return;
+                            const auto file = chooser.getResult();
+                            if (file == juce::File{})
+                              return;
+                            const juce::var result = self->services_.backend.loadCabIr(file);
+                            self->irError_ = result.getProperty("error", "").toString();
+                            self->repaint();
+                          });
 }
 void PedalboardView::CabBlock::mouseDown(const juce::MouseEvent& e) {
   if (footswitch_.contains(e.getPosition())) {
@@ -506,9 +541,21 @@ void PedalboardView::CabBlock::mouseDown(const juce::MouseEvent& e) {
     repaint();
     return;
   }
-  for (int i = 0; i < 4; ++i)
-    if (voiceButtons_[static_cast<size_t>(i)].contains(e.getPosition()))
-      voice_.set(static_cast<float>(i) / 3.0f);
+  if (loadIrButton_.contains(e.getPosition())) {
+    openIrChooser();
+    return;
+  }
+  for (int i = 0; i < 5; ++i) {
+    if (!voiceButtons_[static_cast<size_t>(i)].contains(e.getPosition()))
+      continue;
+    // IR voice with nothing loaded yet: go straight to the chooser.
+    if (i == 4 && services_.backend.cabIrName().isEmpty()) {
+      openIrChooser();
+      return;
+    }
+    irError_.clear();
+    voice_.set(static_cast<float>(i) / 4.0f);
+  }
 }
 
 // -------------------------------------------------------------------- board
@@ -555,6 +602,9 @@ PedalboardView::PedalboardView(Services& services)
       makeKnobs({{"bassPreampGain", "Gain", &scales::driveAmt(), 0.5f, help::Key::bassPreamp},
                  {"bassPreampBass", "Bass", &scales::preampEqDb(), 0.5f,
                   help::Key::bassPreampBass, true},
+                 {"bassPreampMidFreq", "Mid Freq", &scales::preampMidFreqHz(),
+                  static_cast<float>(scales::preampMidFreqHz().fromDisplay(400)),
+                  help::Key::bassPreampMidFreq},
                  {"bassPreampMid", "Mid", &scales::preampMidDb(), 0.5f, help::Key::bassPreampMid,
                   true},
                  {"bassPreampTreble", "Treble", &scales::preampEqDb(), 0.5f,

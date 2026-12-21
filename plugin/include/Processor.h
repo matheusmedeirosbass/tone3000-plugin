@@ -554,6 +554,20 @@ public:
   // untouched) when the state is already at default.
   bool resetToDefault();
 
+  // External cabinet IR (Caixa block, phase 3). The original file bytes
+  // are embedded in session state and internal presets, so both reopen
+  // with the IR on any machine. Loading validates first (BassCabIr.h):
+  // an invalid file returns { error } and leaves the previous IR/voice
+  // untouched; success returns { name } and selects the IR voice.
+  juce::var loadCabIrFile(const juce::File& file);
+  juce::var loadCabIrData(juce::MemoryBlock bytes, const juce::String& name);
+  juce::String getCabIrName();
+  bool hasCabIr();
+  // State/preset (de)serialisation of the embedded IR (ProcessorState.cpp).
+  juce::ValueTree cabIrToValueTree();
+  void restoreCabIrFromTree(const juce::ValueTree& tree);
+  void clearCabIr();
+
   // Where user presets are saved (Settings > Presets opens it).
   juce::File getUserPresetsDir() const { return presetManager.userPresetsDir(); }
   PresetManager presetStoreForTransfer() const { return presetManager; }
@@ -1457,6 +1471,10 @@ private:
   BassPreamp bassPreamp;
   BassHead bassHead;
   BassCabinet bassCab;
+  // Embedded external cab IR: original file bytes + display name, guarded
+  // by chainMutex (the convolver swap happens under it too).
+  juce::MemoryBlock bassCabIrBytes;
+  juce::String bassCabIrName;
   bool bassCompWasEnabled = false;
   bool bassOctWasEnabled = false;
   bool bassSynthWasEnabled = false;

@@ -95,6 +95,15 @@ public:
   virtual bool setBlockSpectrumEnabled(const std::string& blockId, bool enabled) = 0;
   virtual juce::var getBlockSpectrum(const std::string& blockId) = 0;
 
+  // External cabinet IR (Caixa block). { name } on success, { error } on
+  // rejection (previous IR/voice untouched). cabIrName is "" with none.
+  virtual juce::var loadCabIr(const juce::File&) {
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("error", "IR externo indisponivel nesta previa.");
+    return obj.get();
+  }
+  virtual juce::String cabIrName() { return {}; }
+
   // Presets
   virtual juce::var getPresetList() = 0;
   virtual juce::var savePreset(const juce::String& name) = 0;

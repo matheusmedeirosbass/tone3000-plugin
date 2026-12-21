@@ -26,6 +26,15 @@
  * cutoff sweeps start -> stop when the note envelope crosses the
  * trigger, at the rate slider's speed (start<stop opens up,
  * start>stop closes down), like the analog reference.
+ *
+ * Phase-3 voicing (Matheus wanted weight and a heavier drive, usable
+ * as a third gain stage): the sub voice is hotter and lightly saturated
+ * for solidity, the square voice is a two-stage fuzz (denser harmonics,
+ * brighter low-pass), the guitar voice carries a touch of drive, the
+ * octave voice is up, the ladder feedback is stronger (audible
+ * resonance body) and the output has more authority behind a soft
+ * ceiling so the extra weight does not explode the level. The swell
+ * curve is slightly faster (pow 0.7) so notes speak sooner.
  */
 
 namespace basspre {
@@ -254,7 +263,7 @@ public:
         attackEnv = juce::jmin(1.0f, attackEnv + 1.0f / (attackSeconds * (float)sampleRate));
       else
         attackEnv += envRelease * (0.0f - attackEnv);
-      const float swell = attackEnv * gate;
+      const float swell = std::pow(attackEnv, 0.7f) * gate;
 
       // Filter sweep start -> stop.
       const float sweepSeconds = 4.0f * std::pow(0.0125f, rateN);  // 4 s..0.05 s
@@ -262,32 +271,40 @@ public:
       const float cutoffN = startN + (stopN - startN) * sweepPhase;
       const float cutoffHz = 80.0f * std::pow(50.0f, cutoffN);  // 80 Hz..4 kHz
       const float fCoeff = basspre::lpCoeffHz(cutoffHz, sampleRate);
-      const float feedback = res * 3.1f;  // 3-pole ladder, below self-osc
+      const float feedback = res * 3.55f;  // 3-pole ladder, tanh-bounded
 
       for (int ch = 0; ch < numChannels; ++ch) {
         auto& c = channels[static_cast<size_t>(ch)];
         const float dry = data[ch][i];
         c.audioLp += audioLpCoeff * (dry - c.audioLp);
-        // Sub voice (divider chopper).
+        // Sub voice (divider chopper), lightly saturated so it reads as
+        // solid weight rather than a sine hiding under the note.
         c.subA += subCoeff * (c.audioLp * sign1 - c.subA);
         c.subB += subCoeff * (c.subA - c.subB);
+        const float subVoice = std::tanh(c.subB * 1.7f) / 1.7f;
         // Octave up: full-wave rectification, DC removed by slow tracker.
         const float rect = std::abs(dry);
         c.dcTrack += basspre::lpCoeffHz(30.0f, sampleRate) * (rect - c.dcTrack);
         c.octLp += basspre::lpCoeffHz(3200.0f, sampleRate) * ((rect - c.dcTrack) - c.octLp);
-        // Square fuzz, level following the note envelope.
-        const float sq = std::tanh(dry * 24.0f) * juce::jmin(1.0f, envelope * 2.5f);
-        c.sqLp += basspre::lpCoeffHz(2600.0f, sampleRate) * (sq - c.sqLp);
+        // Square fuzz: two tanh stages for a denser, heavier square,
+        // level following the note envelope.
+        const float sq = std::tanh(std::tanh(dry * 18.0f) * 3.2f) *
+                         juce::jmin(1.0f, envelope * 3.5f);
+        c.sqLp += basspre::lpCoeffHz(3400.0f, sampleRate) * (sq - c.sqLp);
+        // Guitar voice with a touch of drive (third-stage weight).
+        const float guiVoice = std::tanh(dry * 2.2f) / 2.2f * 1.18f;
 
-        float mix = c.subB * subLvl * 1.5f * gate + dry * guiLvl + c.octLp * octLvl * 1.4f +
-                    c.sqLp * sqLvl * 0.8f;
+        float mix = subVoice * subLvl * 2.0f * gate + guiVoice * guiLvl +
+                    c.octLp * octLvl * 1.7f + c.sqLp * sqLvl * 1.1f;
         mix *= swell;
         // Resonant 3-pole ladder (simplified, tanh-bounded feedback).
         const float fb = std::tanh(feedback * c.ladder[2]);
         c.ladder[0] += fCoeff * (mix - fb - c.ladder[0]);
         c.ladder[1] += fCoeff * (c.ladder[0] - c.ladder[1]);
         c.ladder[2] += fCoeff * (c.ladder[1] - c.ladder[2]);
-        data[ch][i] = c.ladder[2] * 1.35f;
+        // More output authority behind a soft ceiling.
+        const float out = c.ladder[2] * 1.35f;
+        data[ch][i] = std::tanh(out * 0.9f) / 0.9f;
       }
     }
   }
