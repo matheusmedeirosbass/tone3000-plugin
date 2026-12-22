@@ -42,12 +42,12 @@ jobs:
       - name: Build VST3 + DSP tests
         run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel --target TONE3000_VST3 DspTests EqPinchTests
 
-      - name: Run DSP tests
-        run: ctest --test-dir build/test --output-on-failure
-
       - name: Upload VST3 artifact
         uses: actions/upload-artifact@v4
         with:
           name: WorshipStation-windows-x64-vst3
           path: build/plugin/TONE3000_artefacts/${{ env.BUILD_TYPE }}/VST3/WorshipStation.vst3
           if-no-files-found: error
+
+      - name: Run DSP tests
+        run: ctest --test-dir build/test --output-on-failure -j 4

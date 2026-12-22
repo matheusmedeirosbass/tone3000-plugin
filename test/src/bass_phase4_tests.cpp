@@ -208,7 +208,7 @@ TEST(BassPhase4RatTest, DistortionFilterVolume) {
   EXPECT_NEAR(thd(runRat(0.4f, 0.5f, 0.3f), 110), thd(runRat(0.4f, 0.5f, 0.9f), 110), 0.02);
   EXPECT_GT(rmsTail(runRat(0.4f, 0.5f, 0.9f)), rmsTail(runRat(0.4f, 0.5f, 0.3f)) * 3);
   // Bass weight preserved: fundamental stays strong at high distortion.
-  EXPECT_GT(binMag(runRat(0.8f, 0.5f, 0.6f), 55), 0.1);
+  EXPECT_GT(binMag(runRat(0.8f, 0.5f, 0.6f), 110), 0.1);
 }
 
 TEST(BassPhase4TextureTest, DriveAndPreampThd) {
