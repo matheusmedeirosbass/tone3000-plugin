@@ -7,11 +7,11 @@ namespace t3k::ui {
 
 namespace {
 
-float ratioDefault() { return static_cast<float>(scales::compRatio().fromDisplay(3)); }
-float attackDefault() { return static_cast<float>(scales::compAttackMs().fromDisplay(20)); }
-float releaseDefault() { return static_cast<float>(scales::compReleaseMs().fromDisplay(180)); }
-float makeupDefault() { return static_cast<float>(scales::compMakeupDb().fromDisplay(2)); }
-float mixDefault() { return static_cast<float>(scales::percent().fromDisplay(85)); }
+float ratioDefault() { return static_cast<float>(scales::compRatioSteps().fromDisplay(4)); }
+float attackDefault() { return static_cast<float>(scales::compAttackUs().fromDisplay(200)); }
+float releaseDefault() { return static_cast<float>(scales::compReleaseMs4().fromDisplay(200)); }
+float makeupDefault() { return static_cast<float>(scales::compInOutDb().fromDisplay(0)); }
+float mixDefault() { return static_cast<float>(scales::compInOutDb().fromDisplay(0)); }
 
 constexpr int kPadTop = 14, kPadSide = 16, kPadBottom = 8;
 constexpr int kSectionWidth = 64;
@@ -31,16 +31,16 @@ Knob::Options deckKnob(const char* label, const KnobScale& scale, float def, hel
 }  // namespace
 
 BassCompDeckPanel::BassCompDeckPanel(Services& services)
-    : ratio_(services.backend, "bassCompRatio",
-            deckKnob("Ratio", scales::compRatio(), ratioDefault(), help::Key::bassCompRatio)),
-      attack_(services.backend, "bassCompAttack",
-            deckKnob("Attack", scales::compAttackMs(), attackDefault(), help::Key::bassCompAttack)),
-      release_(services.backend, "bassCompRelease",
-            deckKnob("Release", scales::compReleaseMs(), releaseDefault(), help::Key::bassCompRelease)),
-      makeup_(services.backend, "bassCompMakeup",
-            deckKnob("Makeup", scales::compMakeupDb(), makeupDefault(), help::Key::bassCompMakeup)),
-      mix_(services.backend, "bassCompMix",
-            deckKnob("Mix", scales::percent(), mixDefault(), help::Key::bassCompMix)) {
+    : ratio_(services.backend, "bassCompRatioIdx",
+            deckKnob("Ratio", scales::compRatioSteps(), ratioDefault(), help::Key::bassCompRatio)),
+      attack_(services.backend, "bassCompAttackUs",
+            deckKnob("Attack", scales::compAttackUs(), attackDefault(), help::Key::bassCompAttack)),
+      release_(services.backend, "bassCompReleaseMs",
+            deckKnob("Release", scales::compReleaseMs4(), releaseDefault(), help::Key::bassCompRelease)),
+      makeup_(services.backend, "bassCompOutput",
+            deckKnob("Output", scales::compInOutDb(), makeupDefault(), help::Key::bassCompMakeup)),
+      mix_(services.backend, "bassCompInput",
+            deckKnob("Input", scales::compInOutDb(), mixDefault(), help::Key::bassCompMix)) {
   for (auto* k : {&ratio_, &attack_, &release_, &makeup_, &mix_}) addAndMakeVisible(*k);
   primaryOnly = true;
   dismissOnAnchorPress = true;
@@ -48,11 +48,11 @@ BassCompDeckPanel::BassCompDeckPanel(Services& services)
 }
 
 void BassCompDeckPanel::resetDeck(Backend& backend) {
-  ParamBinding(backend, "bassCompRatio").set(ratioDefault());
-  ParamBinding(backend, "bassCompAttack").set(attackDefault());
-  ParamBinding(backend, "bassCompRelease").set(releaseDefault());
-  ParamBinding(backend, "bassCompMakeup").set(makeupDefault());
-  ParamBinding(backend, "bassCompMix").set(mixDefault());
+  ParamBinding(backend, "bassCompRatioIdx").set(ratioDefault());
+  ParamBinding(backend, "bassCompAttackUs").set(attackDefault());
+  ParamBinding(backend, "bassCompReleaseMs").set(releaseDefault());
+  ParamBinding(backend, "bassCompOutput").set(makeupDefault());
+  ParamBinding(backend, "bassCompInput").set(mixDefault());
 }
 
 void BassCompDeckPanel::paint(juce::Graphics& g) {

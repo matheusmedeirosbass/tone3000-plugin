@@ -2,6 +2,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <cmath>
+#include <vector>
 
 #include "BassPreStage.h"
 
@@ -79,10 +80,23 @@ inline float lpCoeffHz(float hz, double sampleRate) {
 class BassOctaver {
 public:
   static constexpr int kMaxChannels = 2;
+  // Phase 4: OC-3-style modes (the reference Matheus asked for, own name
+  // on the pedal). Four knobs: DIRECT LEVEL, OCT1 LEVEL, CONTROL and
+  // MODE. CONTROL changes job per mode, like the original:
+  //  - POLY: polyphonic octave-down (dual-tap granular, stable on
+  //    chords), CONTROL = RANGE: only notes below the range frequency
+  //    get the octave, higher notes stay dry.
+  //  - OCT2: the analog divider (OC-2 character, phase-2 DSP),
+  //    CONTROL = OCT2 level. Default mode: old sessions keep their
+  //    exact sound (bassOct2 parameter is the CONTROL value).
+  //  - DRIVE: distortion on direct+octave, CONTROL = drive amount,
+  //    DIRECT LEVEL becomes the overall volume.
+  enum Mode { kPoly = 0, kOct2 = 1, kDrive = 2 };
   struct Params {
-    float direct = 0.75f;  // 0..1 dry level (can be zero: subs only)
-    float oct1 = 0.6f;     // 0..1 one octave below
-    float oct2 = 0.25f;    // 0..1 two octaves below
+    float direct = 0.75f;   // 0..1 dry level (volume in DRIVE mode)
+    float oct1 = 0.6f;      // 0..1 one octave below
+    float control = 0.25f;  // 0..1 RANGE / OCT2 level / drive amount
+    int mode = kOct2;
   };
 
   void prepare(double newSampleRate) {
@@ -96,23 +110,28 @@ public:
     envRelease = basspre::onePoleCoeff(120.0f, sampleRate);
     direct.snap(direct.target);
     oct1.snap(oct1.target);
-    oct2.snap(oct2.target);
+    control.snap(control.target);
     paramsPrimed = false;
     reset();
   }
   void reset() {
     divider.reset();
-    for (auto& c : channels)
+    for (auto& c : channels) {
       c = {};
+      c.ring.assign(kRingSize, 0.0f);
+    }
+    writePos = 0;
+    readPhase = 0.0;
   }
   void setParams(const Params& p) {
     direct.target = juce::jlimit(0.0f, 1.0f, p.direct);
     oct1.target = juce::jlimit(0.0f, 1.0f, p.oct1);
-    oct2.target = juce::jlimit(0.0f, 1.0f, p.oct2);
+    control.target = juce::jlimit(0.0f, 1.0f, p.control);
+    mode = juce::jlimit(0, 2, p.mode);
     if (!paramsPrimed) {
       direct.snap(direct.target);
       oct1.snap(oct1.target);
-      oct2.snap(oct2.target);
+      control.snap(control.target);
       paramsPrimed = true;
     }
   }
@@ -132,32 +151,79 @@ public:
       const float sign2 = divider.div2 ? 1.0f : -1.0f;
       const float d = direct.next(paramCoeff);
       const float o1 = oct1.next(paramCoeff) * gate;
-      const float o2 = oct2.next(paramCoeff) * gate;
+      const float ctl = control.next(paramCoeff);
+      // POLY range: 80 Hz..1200 Hz log; octave generated only from the
+      // low-passed part below the range, the rest stays dry.
+      const float rangeHz = 80.0f * std::pow(15.0f, ctl);
+      const float rangeCoeff = basspre::lpCoeffHz(rangeHz, sampleRate);
       for (int ch = 0; ch < numChannels; ++ch) {
         auto& c = channels[static_cast<size_t>(ch)];
         const float dry = data[ch][i];
         c.audioLp += audioLpCoeff * (dry - c.audioLp);
-        // Chopper voices, low-passed (two one-poles each) to round them.
         c.v1a += oct1Coeff * (c.audioLp * sign1 - c.v1a);
         c.v1b += oct1Coeff * (c.v1a - c.v1b);
         c.v2a += oct2Coeff * (c.audioLp * sign2 - c.v2a);
         c.v2b += oct2Coeff * (c.v2a - c.v2b);
-        data[ch][i] = dry * d + c.v1b * o1 * 1.6f + c.v2b * o2 * 1.6f;
+        if (mode == kOct2) {
+          data[ch][i] = dry * d + c.v1b * o1 * 1.6f + c.v2b * (ctl * gate) * 1.6f;
+        } else if (mode == kDrive) {
+          // Distortion on direct + octave; CONTROL = amount, DIRECT =
+          // overall volume. Octave level still from OCT1 knob.
+          const float driveGain = 1.0f + ctl * ctl * 24.0f;
+          const float sum = dry + c.v1b * oct1.current * 1.6f;
+          const float driven = std::tanh(sum * driveGain) / std::sqrt(driveGain);
+          data[ch][i] = driven * d * 1.4f;
+        } else {  // POLY
+          c.rangeLp += rangeCoeff * (dry - c.rangeLp);
+          const float lowPart = c.rangeLp;
+          const float highPart = dry - lowPart;
+          // Dual-tap granular octave-down on the low part: read the ring
+          // at half rate with two crossfading taps (polyphonic-stable,
+          // no divider glitch). Grain ~46 ms at 48 kHz.
+          c.ring[static_cast<size_t>(writePos)] = lowPart;
+          const double grain = kRingSize * 0.5;
+          auto tap = [&](double phase) {
+            const double pos = writePos - phase * grain;
+            const int i0 = ((static_cast<int>(std::floor(pos)) % kRingSize) + kRingSize) % kRingSize;
+            const int i1 = (i0 + 1) % kRingSize;
+            const float frac = static_cast<float>(pos - std::floor(pos));
+            return c.ring[static_cast<size_t>(i0)] * (1.0f - frac) +
+                   c.ring[static_cast<size_t>(i1)] * frac;
+          };
+          const double ph = readPhase;
+          // Each tap is windowed by its own age (sin window peaking at
+          // mid-grain), normalised so the crossfade keeps level.
+          const double ph2 = std::fmod(ph + 0.5, 1.0);
+          const float wa = static_cast<float>(std::sin(3.141592653589793 * ph));
+          const float wb = static_cast<float>(std::sin(3.141592653589793 * ph2));
+          const float polyOct =
+              (tap(ph) * wa + tap(ph2) * wb) / juce::jmax(0.2f, wa + wb);
+          data[ch][i] = dry * d + highPart * 0.0f + polyOct * oct1.current * 1.8f * gate;
+        }
       }
+      writePos = (writePos + 1) % kRingSize;
+      readPhase += 0.5 / (kRingSize * 0.5);
+      if (readPhase >= 1.0)
+        readPhase -= 1.0;
     }
   }
 
 private:
+  static constexpr int kRingSize = 8192;
   struct Channel {
-    float audioLp = 0, v1a = 0, v1b = 0, v2a = 0, v2b = 0;
+    float audioLp = 0, v1a = 0, v1b = 0, v2a = 0, v2b = 0, rangeLp = 0;
+    std::vector<float> ring = std::vector<float>(kRingSize, 0.0f);
   };
   double sampleRate = 48000.0;
   float paramCoeff = 0.01f, detectCoeff = 0.01f, audioLpCoeff = 0.01f;
   float oct1Coeff = 0.01f, oct2Coeff = 0.01f, envAttack = 0.01f, envRelease = 0.001f;
+  int mode = kOct2;
+  int writePos = 0;
+  double readPhase = 0.0;
   basspre::Divider divider;
   std::array<Channel, kMaxChannels> channels;
   bool paramsPrimed = false;
-  basspre::Smoothed direct{0.75f, 0.75f}, oct1{0.6f, 0.6f}, oct2{0.25f, 0.25f};
+  basspre::Smoothed direct{0.75f, 0.75f}, oct1{0.6f, 0.6f}, control{0.25f, 0.25f};
 };
 
 class BassMicrosynth {

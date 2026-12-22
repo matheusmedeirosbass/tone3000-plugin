@@ -59,7 +59,7 @@ TEST(BassOctaverTest, Oct1AndOct2Divide) {
     BassOctaver oct;
     oct.prepare(kFs);
     BassOctaver::Params p;
-    p.direct = 0; p.oct1 = 1; p.oct2 = 0;
+    p.direct = 0; p.oct1 = 1; p.control = 0;
     oct.setParams(p);
     const auto out = runMono(in, oct);
     EXPECT_GT(binMag(out, 55), 0.25);
@@ -69,7 +69,7 @@ TEST(BassOctaverTest, Oct1AndOct2Divide) {
     BassOctaver oct;
     oct.prepare(kFs);
     BassOctaver::Params p;
-    p.direct = 0; p.oct1 = 0; p.oct2 = 1;
+    p.direct = 0; p.oct1 = 0; p.control = 1;
     oct.setParams(p);
     const auto out = runMono(in, oct);
     EXPECT_GT(binMag(out, 27.5), 0.1);
@@ -78,7 +78,7 @@ TEST(BassOctaverTest, Oct1AndOct2Divide) {
     BassOctaver oct;
     oct.prepare(kFs);
     BassOctaver::Params p;
-    p.direct = 0; p.oct1 = 1; p.oct2 = 1;
+    p.direct = 0; p.oct1 = 1; p.control = 1;
     oct.setParams(p);
     const std::vector<float> silence(48000, 0.0f);
     const auto out = runMono(silence, oct);
@@ -198,7 +198,7 @@ TEST(BassBoardOrderTest, EncodeDecodeAndReorderMatters) {
     BassOctaver oct;
     oct.prepare(kFs);
     BassOctaver::Params op;
-    op.direct = 0; op.oct1 = 1; op.oct2 = 0;
+    op.direct = 0; op.oct1 = 1; op.control = 0;
     oct.setParams(op);
     BassDrive drive;
     drive.prepare(kFs);

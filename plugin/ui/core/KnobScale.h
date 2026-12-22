@@ -287,5 +287,59 @@ inline const KnobScale& headTrebleDb() {
   return s;
 }
 
+// Phase 4: M87-style comp (Input/Output +/-20 dB, Attack 20-800 us log,
+// Release 50-1100 ms log, Ratio 4/8/12/20 detents), OC-3 mode detents,
+// graphic EQ bands +/-15 dB.
+inline const KnobScale& compInOutDb() {
+  static const KnobScale s = linear(-20, 20, "dB", 1);
+  return s;
+}
+inline const KnobScale& compAttackUs() {
+  static const KnobScale s = make([](double n) { return 20.0 * std::pow(40.0, n); },
+                                  [](double d) { return std::log(d / 20.0) / std::log(40.0); },
+                                  "us", 0);
+  return s;
+}
+inline const KnobScale& compReleaseMs4() {
+  static const KnobScale s = make([](double n) { return 50.0 * std::pow(22.0, n); },
+                                  [](double d) { return std::log(d / 50.0) / std::log(22.0); },
+                                  "ms", 0);
+  return s;
+}
+inline const KnobScale& compRatioSteps() {
+  static const KnobScale s = [] {
+    KnobScale c;
+    const auto r = [](double n) {
+      static const double ratios[4] = {4, 8, 12, 20};
+      return ratios[std::min(3, std::max(0, static_cast<int>(std::lround(n * 3))))];
+    };
+    c.toDisplay = r;
+    c.fromDisplay = [](double d) { return d <= 4 ? 0.0 : d <= 8 ? 1.0 / 3 : d <= 12 ? 2.0 / 3 : 1.0; };
+    c.format = [r](double n) { return labels::toFixed(r(n), 0) + ":1"; };
+    c.editText = [r](double n) { return labels::toFixed(r(n), 0); };
+    return c;
+  }();
+  return s;
+}
+inline const KnobScale& octModeSteps() {
+  static const KnobScale s = [] {
+    KnobScale c;
+    const auto name = [](double n) {
+      static const char* names[3] = {"POLY", "OCT2", "DRIVE"};
+      return juce::String(names[std::min(2, std::max(0, static_cast<int>(std::lround(n * 2))))]);
+    };
+    c.toDisplay = [](double n) { return std::lround(n * 2); };
+    c.fromDisplay = [](double d) { return d / 2; };
+    c.format = [name](double n) { return name(n); };
+    c.editText = [name](double n) { return name(n); };
+    return c;
+  }();
+  return s;
+}
+inline const KnobScale& eqBandDb() {
+  static const KnobScale s = linear(-15, 15, "dB", 1);
+  return s;
+}
+
 }  // namespace scales
 }  // namespace t3k::ui

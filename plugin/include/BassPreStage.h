@@ -66,16 +66,24 @@ struct Smoothed {
 class BassCompressor {
 public:
   static constexpr int kMaxChannels = 2;
-  static constexpr float kKneeDb = 4.0f;
+  static constexpr float kKneeDb = 6.0f;
 
+  // Phase 4: M87-style controls (the studio bass compressor Matheus
+  // referenced, alternative name on the pedal). INPUT drives the signal
+  // against a fixed threshold, OUTPUT is the makeup, RATIO is one of
+  // 4/8/12/20:1, ATTACK 20-800 us, RELEASE 50 ms-1.1 s. Transparent,
+  // high-headroom character: exact ratios (no phase-3 "firmer than
+  // labelled" curve), soft 6 dB knee, no parallel mix (the reference
+  // has none; the old Mix parameter stays in the layout for session
+  // compatibility but no longer colours the sound).
   struct Params {
-    float thresholdDb = -18.0f;
-    float ratio = 3.0f;
-    float attackMs = 20.0f;
-    float releaseMs = 180.0f;
-    float makeupDb = 2.0f;
-    float mix = 0.85f;  // 0 = dry, 1 = fully compressed
+    float inputDb = 0.0f;     // -20..+20 dB into the fixed threshold
+    float outputDb = 0.0f;    // -20..+20 dB makeup
+    float attackUs = 200.0f;  // 20..800 us
+    float releaseMs = 200.0f; // 50..1100 ms
+    float ratio = 4.0f;       // 4 / 8 / 12 / 20
   };
+  static constexpr float kFixedThresholdDb = -18.0f;
 
   void prepare(double newSampleRate) {
     sampleRate = newSampleRate;
@@ -85,23 +93,21 @@ public:
     reset();
   }
 
-  void reset() { envelope = 0.0f; }
+  void reset() { envelope = 0.0f; gainReductionDb = 0.0f; }
+  float currentGainReductionDb() const { return gainReductionDb; }
 
   /** Audio thread, once per block. Values become smoothing targets. */
   void setParams(const Params& p) {
-    threshold.target = p.thresholdDb;
+    inputDb.target = juce::jlimit(-20.0f, 20.0f, p.inputDb);
     ratio.target = juce::jmax(1.0f, p.ratio);
-    makeupDb.target = p.makeupDb;
-    mix.target = juce::jlimit(0.0f, 1.0f, p.mix);
-    // Attack/release shape the detector directly; recompute the
-    // coefficients only when they actually move.
-    if (p.attackMs != attackMs) {
-      attackMs = p.attackMs;
-      attackCoeff = basspre::onePoleCoeff(juce::jmax(0.1f, attackMs * 0.45f), sampleRate);
+    outputDb.target = juce::jlimit(-20.0f, 20.0f, p.outputDb);
+    if (p.attackUs != attackUs) {
+      attackUs = juce::jlimit(20.0f, 800.0f, p.attackUs);
+      attackCoeff = basspre::onePoleCoeff(attackUs * 0.001f, sampleRate);
     }
     if (p.releaseMs != releaseMs) {
-      releaseMs = p.releaseMs;
-      releaseCoeff = basspre::onePoleCoeff(releaseMs * 0.85f, sampleRate);
+      releaseMs = juce::jlimit(50.0f, 1100.0f, p.releaseMs);
+      releaseCoeff = basspre::onePoleCoeff(releaseMs, sampleRate);
     }
     if (!paramsPrimed) {  // first set after prepare: land exactly, no glide
       snapParams();
@@ -119,16 +125,16 @@ public:
 
     for (int i = 0; i < numSamples; ++i) {
       // Linked peak detector: the louder channel drives both gains.
+      const float inGainNow = juce::Decibels::decibelsToGain(inputDb.current);
       float peak = 0.0f;
       for (int ch = 0; ch < numChannels; ++ch)
-        peak = juce::jmax(peak, std::abs(data[ch][i]));
+        peak = juce::jmax(peak, std::abs(data[ch][i]) * inGainNow);
       envelope += (peak > envelope ? attackCoeff : releaseCoeff) * (peak - envelope);
 
-      const float thr = threshold.next(paramCoeff) - 1.5f;  // detector reads hot
-      // Firmer than labelled (phase-3 voicing, see class comment).
-      const float rat = juce::jmin(20.0f, 1.0f + (ratio.next(paramCoeff) - 1.0f) * 1.5f);
-      const float makeup = juce::Decibels::decibelsToGain(makeupDb.next(paramCoeff));
-      const float wetMix = mix.next(paramCoeff);
+      const float inGain = juce::Decibels::decibelsToGain(inputDb.next(paramCoeff));
+      const float thr = kFixedThresholdDb;
+      const float rat = juce::jmin(20.0f, ratio.next(paramCoeff));
+      const float makeup = juce::Decibels::decibelsToGain(outputDb.next(paramCoeff));
 
       // Gain computer with a soft knee, in dB.
       const float envDb = juce::Decibels::gainToDecibels(juce::jmax(envelope, 1.0e-6f));
@@ -140,39 +146,35 @@ public:
         const float t = over + kKneeDb * 0.5f;
         grDb = (1.0f / rat - 1.0f) * t * t / (2.0f * kKneeDb);
       }
-      // Automatic makeup: hand back 35% of the reduction (cap +4 dB) so
-      // the squeeze reads as density, not as the level falling away.
-      const float autoMakeupDb = juce::jmin(2.0f, -grDb * 0.15f);
-      const float wetGain = juce::Decibels::decibelsToGain(grDb + autoMakeupDb) * makeup;
-
-      for (int ch = 0; ch < numChannels; ++ch) {
-        const float dry = data[ch][i];
-        data[ch][i] = dry * (1.0f - wetMix) + dry * wetGain * wetMix;
-      }
+      // Publish gain reduction for the pedal's LED row (audio thread
+      // writes, UI reads; plain float, torn reads are harmless here).
+      gainReductionDb = grDb;
+      const float wetGain = juce::Decibels::decibelsToGain(grDb) * makeup;
+      for (int ch = 0; ch < numChannels; ++ch)
+        data[ch][i] = data[ch][i] * inGain * wetGain;
     }
   }
 
 private:
   void snapParams() {
-    threshold.snap(threshold.target);
+    inputDb.snap(inputDb.target);
     ratio.snap(ratio.target);
-    makeupDb.snap(makeupDb.target);
-    mix.snap(mix.target);
-    attackCoeff = basspre::onePoleCoeff(juce::jmax(0.1f, attackMs * 0.45f), sampleRate);
-    releaseCoeff = basspre::onePoleCoeff(releaseMs * 0.85f, sampleRate);
+    outputDb.snap(outputDb.target);
+    attackCoeff = basspre::onePoleCoeff(attackUs * 0.001f, sampleRate);
+    releaseCoeff = basspre::onePoleCoeff(releaseMs, sampleRate);
   }
 
   double sampleRate = 48000.0;
   float paramCoeff = 0.01f;
-  float attackMs = 20.0f, releaseMs = 180.0f;
+  float attackUs = 200.0f, releaseMs = 200.0f;
   float attackCoeff = 0.01f, releaseCoeff = 0.001f;
   float envelope = 0.0f;
+  float gainReductionDb = 0.0f;
   bool paramsPrimed = false;
 
-  basspre::Smoothed threshold{-18.0f, -18.0f};
-  basspre::Smoothed ratio{3.0f, 3.0f};
-  basspre::Smoothed makeupDb{2.0f, 2.0f};
-  basspre::Smoothed mix{0.85f, 0.85f};
+  basspre::Smoothed inputDb{0.0f, 0.0f};
+  basspre::Smoothed ratio{4.0f, 4.0f};
+  basspre::Smoothed outputDb{0.0f, 0.0f};
 };
 
 /**
@@ -284,6 +286,12 @@ public:
       const float boost = juce::Decibels::decibelsToGain(boostDb.next(paramCoeff));
       const float limAmt = limiterAmt.next(paramCoeff) * 0.1f;  // 0..1
       const float wetMix = mix.next(paramCoeff);
+      if (std::abs(gainKnob - lastExpanderGain) > 0.05f) {
+        lastExpanderGain = gainKnob;
+        const float expandDb = gainKnob * 0.55f;  // 0..+5.5 dB shelves
+        expLoCoeffs = lowShelfCoeffs(90.0f, expandDb);
+        expHiCoeffs = highShelfCoeffs(3800.0f, expandDb * 0.8f);
+      }
 
       // --- Optical limiter (linked detector, before everything) ---
       float peak = 0.0f;
@@ -320,6 +328,11 @@ public:
         c.hpState += hpCoeff * (limited - c.hpState);
         float sat = limited - c.hpState;
 
+        // EQ expander (Schaffer-Vega): as Gain rises the lows and highs
+        // expand around the clipping -- shelf gains follow the knob, so
+        // low Gain is focused and high Gain opens up top and bottom.
+        sat = c.expLo.process(sat, expLoCoeffs);
+        sat = c.expHi.process(sat, expHiCoeffs);
         // Low-mid emphasis -> asymmetric clipping -> partial de-emphasis.
         // Gentle compensation (clipGain^0.32): the fundamental holds its
         // weight as Gain rises instead of shrinking under the harmonics.
@@ -327,7 +340,10 @@ public:
         sat = adaaTanh(c, sat * clipGain) / std::pow(clipGain, 0.22f);
         sat = c.postEq.process(sat, postEqCoeffs);
 
-        const float wet = (sat + cleanLows * 0.9f) * 0.72f;
+        // Output buffer stage: gentle vintage compression (soft ceiling)
+        // so the driven path breathes instead of spiking.
+        float wetRaw = (sat + cleanLows * 0.9f) * 0.72f;
+        const float wet = std::tanh(wetRaw * 1.15f) / 1.15f;
         data[ch][i] = (dry * (1.0f - wetMix) + wet * wetMix) * boost;
       }
     }
@@ -347,7 +363,7 @@ private:
     float lowState = 0.0f;
     float prevDriven = 0.0f;
     float prevLogCosh = 0.0f;
-    Biquad preEq, postEq;
+    Biquad preEq, postEq, expLo, expHi;
   };
 
   float onePoleHz(float hz) const {
@@ -366,9 +382,36 @@ private:
             -2.0f * cosw / a0, (1.0f - alpha / a) / a0};
   }
 
+  std::array<float, 5> lowShelfCoeffs(float freq, float gainDb) const {
+    const float a = std::pow(10.0f, gainDb / 40.0f);
+    const float w = juce::MathConstants<float>::twoPi * freq / static_cast<float>(sampleRate);
+    const float alpha = std::sin(w) / (2.0f * 0.7f);
+    const float cosw = std::cos(w);
+    const float sq = 2.0f * std::sqrt(a) * alpha;
+    const float a0 = (a + 1.0f) + (a - 1.0f) * cosw + sq;
+    return {a * ((a + 1.0f) - (a - 1.0f) * cosw + sq) / a0,
+            2.0f * a * ((a - 1.0f) - (a + 1.0f) * cosw) / a0,
+            a * ((a + 1.0f) - (a - 1.0f) * cosw - sq) / a0,
+            -2.0f * ((a - 1.0f) + (a + 1.0f) * cosw) / a0,
+            ((a + 1.0f) + (a - 1.0f) * cosw - sq) / a0};
+  }
+  std::array<float, 5> highShelfCoeffs(float freq, float gainDb) const {
+    const float a = std::pow(10.0f, gainDb / 40.0f);
+    const float w = juce::MathConstants<float>::twoPi * freq / static_cast<float>(sampleRate);
+    const float alpha = std::sin(w) / (2.0f * 0.7f);
+    const float cosw = std::cos(w);
+    const float sq = 2.0f * std::sqrt(a) * alpha;
+    const float a0 = (a + 1.0f) - (a - 1.0f) * cosw + sq;
+    return {a * ((a + 1.0f) + (a - 1.0f) * cosw + sq) / a0,
+            -2.0f * a * ((a - 1.0f) + (a + 1.0f) * cosw) / a0,
+            a * ((a + 1.0f) + (a - 1.0f) * cosw - sq) / a0,
+            2.0f * ((a - 1.0f) - (a + 1.0f) * cosw) / a0,
+            ((a + 1.0f) - (a - 1.0f) * cosw - sq) / a0};
+  }
   void updateEq() {
     preEqCoeffs = peaking(350.0f, 0.9f, 6.0f);
     postEqCoeffs = peaking(350.0f, 0.9f, -2.5f);
+    lastExpanderGain = -1.0f;  // force expander refresh at new rate
   }
 
   static float logCosh(float x) {
@@ -399,6 +442,8 @@ private:
   float limAttackCoeff = 0.01f, limReleaseFastCoeff = 0.001f, limReleaseSlowCoeff = 0.0001f;
   float limEnvelope = 0.0f, limGain = 1.0f, limSustain = 0.0f;
   std::array<float, 5> preEqCoeffs{1, 0, 0, 0, 0}, postEqCoeffs{1, 0, 0, 0, 0};
+  std::array<float, 5> expLoCoeffs{1, 0, 0, 0, 0}, expHiCoeffs{1, 0, 0, 0, 0};
+  float lastExpanderGain = -1.0f;
   std::array<Channel, kMaxChannels> channels;
   bool paramsPrimed = false;
 
@@ -510,7 +555,7 @@ public:
     float inputDb = (gainKnob - 5.0f) * 2.4f;       // -12..+12 dB, noon unity
     // Clean grain: a whisper of saturation that grows with Gain even
     // with AGS off (phase-3 voicing, see class comment).
-    float satAmount = 0.10f * gainNorm * gainNorm;
+    float satAmount = 0.16f * gainNorm * gainNorm;  // phase 4: more grain
     float tightenHz = 0.0f;                          // AGS low firming
     float agsBassTrimDb = 0.0f;
     if (agsOn) {
@@ -524,11 +569,11 @@ public:
       inputDb += extraDb;
       // Manual zones: clean boost low, growl mid, warm saturation high.
       const float zone = juce::jlimit(0.0f, 1.0f, (gainNorm - 0.33f) / 0.67f);
-      satAmount = juce::jmax(satAmount, std::pow(zone, 1.15f) * 0.82f);
+      satAmount = juce::jmax(satAmount, std::pow(zone, 1.05f) * 0.90f);
       tightenHz = 25.0f + 60.0f * gainNorm;
       agsBassTrimDb = -3.0f * gainNorm;
     }
-    const float satDrive = 1.4f + 2.4f * gainNorm;  // hotter as Gain rises
+    const float satDrive = 1.7f + 3.1f * gainNorm;  // phase 4: hotter texture
     const float inputGain = juce::Decibels::decibelsToGain(inputDb);
     const float masterGain = juce::Decibels::decibelsToGain((masterKnob - 5.0f) * 2.4f);
     const float hpCoeff =
@@ -553,7 +598,7 @@ public:
         if (satAmount > 0.001f) {
           // Asymmetric tanh, small-signal normalised: even harmonics
           // (warmth) without the fundamental ballooning.
-          constexpr float bias = 0.4f;
+          constexpr float bias = 0.52f;  // phase 4: more even harmonics
           const float norm = satDrive * (1.0f - std::tanh(bias) * std::tanh(bias));
           const float driven = (std::tanh(satDrive * x + bias) - std::tanh(bias)) / norm;
           x = x * (1.0f - satAmount) +

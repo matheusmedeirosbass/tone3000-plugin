@@ -49,12 +49,11 @@ TEST(BassCompTest, LoudToneIsCompressedQuietTonePasses) {
   BassCompressor comp;
   comp.prepare(kFs);
   BassCompressor::Params p;
-  p.thresholdDb = -18.0f;
+  p.inputDb = 0.0f;  // fixed -18 dB threshold (M87 style)
   p.ratio = 4.0f;
-  p.attackMs = 5.0f;
+  p.attackUs = 200.0f;
   p.releaseMs = 100.0f;
-  p.makeupDb = 0.0f;
-  p.mix = 1.0f;
+  p.outputDb = 0.0f;
   comp.setParams(p);
 
   // -6 dBFS peak tone: 12 dB over threshold at 4:1 -> ~9 dB reduction.
@@ -72,23 +71,26 @@ TEST(BassCompTest, LoudToneIsCompressedQuietTonePasses) {
   EXPECT_NEAR(rmsOf(quietOut, quietOut.size() / 2) / rmsOf(quiet, quiet.size() / 2), 1.0, 0.05);
 }
 
-TEST(BassCompTest, MixZeroIsDryAndDetectorIsLinked) {
+TEST(BassCompTest, InputDownIsDryAndDetectorIsLinked) {
+  // M87 style: INPUT all the way down keeps the signal under the fixed
+  // threshold, so it passes at the input gain with no reduction.
   BassCompressor comp;
   comp.prepare(kFs);
   BassCompressor::Params p;
-  p.mix = 0.0f;
+  p.inputDb = -20.0f;
+  p.outputDb = 20.0f;  // compensate: net unity, still no compression
   comp.setParams(p);
   const auto in = makeSine(kBlock * 10, 100.0, 0.9f);
   const auto out = runMono(in, comp);
-  for (size_t i = 0; i < out.size(); ++i)
-    EXPECT_FLOAT_EQ(out[i], in[i]);
+  EXPECT_NEAR(rmsOf(out, out.size() / 2) / rmsOf(in, in.size() / 2), 1.0, 0.03);
+  EXPECT_GT(comp.currentGainReductionDb(), -0.5f);
 
   // Linked: a loud left channel compresses the quiet right one by the
   // same gain, so the L/R balance never shifts.
   BassCompressor linked;
   linked.prepare(kFs);
-  p.mix = 1.0f;
-  p.makeupDb = 0.0f;
+  p.inputDb = 0.0f;
+  p.outputDb = 0.0f;
   linked.setParams(p);
   juce::AudioBuffer<float> buf(2, kBlock);
   const auto loudL = makeSine(kBlock, 100.0, 0.5f);

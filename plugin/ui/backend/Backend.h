@@ -103,6 +103,8 @@ public:
     return obj.get();
   }
   virtual juce::String cabIrName() { return {}; }
+  // Compressor gain reduction in dB (<= 0) for the pedal LED row.
+  virtual float compGainReductionDb() { return 0.0f; }
 
   // Presets
   virtual juce::var getPresetList() = 0;

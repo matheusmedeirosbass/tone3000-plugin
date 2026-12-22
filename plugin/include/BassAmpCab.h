@@ -217,7 +217,10 @@ private:
 class BassCabinet {
 public:
   static constexpr int kMaxChannels = 2;
-  enum Voice { kFridge810 = 0, kCab410 = 1, kCab115 = 2, kDi = 3, kExternalIr = 4 };
+  // Indices 0-4 keep their phase-2/3 meaning (old sessions); the
+  // Italiana 4x10 (phase 4) is appended as 5 and the UI orders the
+  // buttons Geladeira / DB / Italiana / 1x15 / DI / IR.
+  enum Voice { kFridge810 = 0, kDb410 = 1, kCab115 = 2, kDi = 3, kExternalIr = 4, kItaliana410 = 5 };
   struct Params {
     int voice = kFridge810;
     float mic = 0.4f;    // 0..1 dark/fat .. presence/attack
@@ -246,7 +249,7 @@ public:
       convolver->reset();
   }
   void setParams(const Params& p) {
-    voice = juce::jlimit(0, 4, p.voice);
+    voice = juce::jlimit(0, 5, p.voice);
     mic.target = juce::jlimit(0.0f, 1.0f, p.mic);
     level.target = juce::jlimit(0.0f, 1.0f, p.level);
     if (!paramsPrimed) {
@@ -337,18 +340,22 @@ public:
       float hpHz, hpDb, bumpHz, bumpDb, bodyHz, bodyDb, scoopHz, scoopDb, presHz, presDb, lpHz,
           breakup, compGain;
     };
-    static constexpr VoiceSpec specs[3] = {
-        // 8x10 fridge: pressure, body, scooped mids, dark top, most breakup.
-        {30.0f, -5.0f, 80.0f, 6.0f, 180.0f, 3.0f, 650.0f, -3.0f, 2600.0f, -2.0f, 3200.0f, 0.32f,
-         0.78f},
-        // 4x10: articulated, presence, brighter.
-        {38.0f, -5.0f, 100.0f, 3.5f, 230.0f, 1.5f, 700.0f, -1.0f, 1900.0f, 2.5f, 5400.0f, 0.18f,
-         0.86f},
-        // 1x15: round/deep, mids back, soft top.
-        {28.0f, -4.0f, 62.0f, 6.0f, 140.0f, 2.5f, 480.0f, -4.5f, 2200.0f, -3.5f, 2500.0f, 0.22f,
-         0.82f},
-    };
-    const auto& spec = specs[voice];
+    // Phase-4 model voices (alternative names, no trademarks):
+    // Geladeira 8x10 = sealed fridge pressure, no tweeter, dark;
+    // DB 4x10 = punchy ported 4x10 with tweeter, firm lows, present top;
+    // Italiana 4x10 = light neodymium 4x10, articulate mids, soft top;
+    // 1x15 = round/deep. Index order here is by voice enum for the
+    // built-ins: 0 fridge, 1 DB, 2 1x15, 5 Italiana (see specFor).
+    static constexpr VoiceSpec fridge{30.0f, -5.0f, 78.0f, 6.5f, 175.0f, 3.5f, 620.0f, -3.5f,
+                                      2400.0f, -3.0f, 3000.0f, 0.34f, 0.76f};
+    static constexpr VoiceSpec db410{36.0f, -4.0f, 95.0f, 4.0f, 220.0f, 2.0f, 680.0f, -1.5f,
+                                     3200.0f, 3.5f, 7200.0f, 0.16f, 0.84f};
+    static constexpr VoiceSpec cab115{28.0f, -4.0f, 60.0f, 6.5f, 135.0f, 2.5f, 460.0f, -5.0f,
+                                      2000.0f, -4.0f, 2300.0f, 0.24f, 0.80f};
+    static constexpr VoiceSpec italiana{40.0f, -4.5f, 105.0f, 2.5f, 320.0f, 3.0f, 900.0f, 1.0f,
+                                        2800.0f, 1.5f, 5800.0f, 0.10f, 0.88f};
+    const VoiceSpec& spec = voice == kDb410 ? db410 : voice == kCab115 ? cab115
+                            : voice == kItaliana410 ? italiana : fridge;
     // Mic at block rate for coefficients; level stays per-sample.
     const float micAmt = mic.next(
         1.0f - std::pow(1.0f - paramCoeff, static_cast<float>(juce::jmax(1, numSamples))));

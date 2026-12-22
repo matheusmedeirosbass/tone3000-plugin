@@ -28,6 +28,8 @@
 #include "BassPreStage.h"
 #include "BassOctSynth.h"
 #include "BassAmpCab.h"
+#include "BassGraphicEq.h"
+#include "BassRat.h"
 #include "BassBoardOrder.h"
 #include "PitchShift.h"
 #include "ImageGains.h"
@@ -561,6 +563,7 @@ public:
   // untouched; success returns { name } and selects the IR voice.
   juce::var loadCabIrFile(const juce::File& file);
   juce::var loadCabIrData(juce::MemoryBlock bytes, const juce::String& name);
+  float getBassCompGrDb() const { return bassCompGrDb.load(); }
   juce::String getCabIrName();
   bool hasCabIr();
   // State/preset (de)serialisation of the embedded IR (ProcessorState.cpp).
@@ -1469,6 +1472,9 @@ private:
   BassMicrosynth bassSynth;
   BassDrive bassDrive;
   BassPreamp bassPreamp;
+  BassGraphicEq bassEq;
+  BassRat bassRat;
+  std::atomic<float> bassCompGrDb{0.0f};
   BassHead bassHead;
   BassCabinet bassCab;
   // Embedded external cab IR: original file bytes + display name, guarded
@@ -1480,6 +1486,8 @@ private:
   bool bassSynthWasEnabled = false;
   bool bassDriveWasEnabled = false;
   bool bassPreampWasEnabled = false;
+  bool bassEqWasEnabled = false;
+  bool bassRatWasEnabled = false;
   bool bassCabWasEnabled = false;
 
   // Raw APVTS parameter atomics, resolved once in the constructor. The audio
@@ -1579,6 +1587,19 @@ private:
     std::atomic<float>* bassCabMic = nullptr;
     std::atomic<float>* bassCabLevel = nullptr;
     std::atomic<float>* bassBoardOrder = nullptr;
+    std::atomic<float>* bassOctMode = nullptr;
+    std::atomic<float>* bassCompInput = nullptr;
+    std::atomic<float>* bassCompOutput = nullptr;
+    std::atomic<float>* bassCompAttackUs = nullptr;
+    std::atomic<float>* bassCompReleaseMs = nullptr;
+    std::atomic<float>* bassCompRatioIdx = nullptr;
+    std::atomic<float>* bassEqOn = nullptr;
+    std::atomic<float>* bassEqBand[8] = {};
+    std::atomic<float>* bassRatOn = nullptr;
+    std::atomic<float>* bassRatDistortion = nullptr;
+    std::atomic<float>* bassRatFilter = nullptr;
+    std::atomic<float>* bassRatVolume = nullptr;
+    std::atomic<float>* bassBoardActive = nullptr;
   } paramRefs;
   void resolveParamRefs();
 
@@ -1680,7 +1701,14 @@ private:
   BassHead::Params cacheBassHead;
   bool cacheBassCabOn = false;
   BassCabinet::Params cacheBassCab;
-  int cacheBassBoardOrder = 0;  // permutation index, see BassBoardOrder.h
+  int cacheBassBoardOrder = 0;
+  int cacheBassBoardActive = 127;  // permutation index, see BassBoardOrder.h
+  bool cacheBassEqOn = false;
+  BassGraphicEq::Params cacheBassEq;
+  bool cacheBassRatOn = false;
+  BassRat::Params cacheBassRat;
+  int cachedBoardOrderIndex = -1;
+  std::array<int, bassboard::kCount> cachedBoardOrder{};
 
   void updateEqCoefficients();
   void updateCachedParameters();

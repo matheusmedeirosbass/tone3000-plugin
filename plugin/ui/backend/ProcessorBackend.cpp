@@ -162,6 +162,7 @@ juce::var ProcessorBackend::loadCabIr(const juce::File& file) {
   return processor_.loadCabIrFile(file);
 }
 juce::String ProcessorBackend::cabIrName() { return processor_.getCabIrName(); }
+float ProcessorBackend::compGainReductionDb() { return processor_.getBassCompGrDb(); }
 
 // Presets
 juce::var ProcessorBackend::getPresetList() { return processor_.getPresetList(); }

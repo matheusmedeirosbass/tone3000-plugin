@@ -70,6 +70,7 @@ public:
 
   juce::var loadCabIr(const juce::File& file) override;
   juce::String cabIrName() override;
+  float compGainReductionDb() override;
 
   juce::var getPresetList() override;
   juce::var savePreset(const juce::String& name) override;

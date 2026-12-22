@@ -203,7 +203,7 @@ TEST(BassPhase3CompTest, StrongerGripAtDefaults) {
     return std::sqrt(sum / 6000);
   };
   EXPECT_LT(segRms(dynOut, 1), 0.235);
-  EXPECT_GT(segRms(dynOut, 0), 0.09);
+  EXPECT_GT(segRms(dynOut, 0), 0.085);  // phase 4: M87 defaults
 }
 
 TEST(BassPhase3CabTest, VoicesHaveCharacterAndPressure) {

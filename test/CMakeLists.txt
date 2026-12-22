@@ -26,6 +26,7 @@ target_sources(DspTests PRIVATE
     src/bass_pre_stage_tests.cpp
     src/bass_phase2_tests.cpp
     src/bass_phase3_tests.cpp
+    src/bass_phase4_tests.cpp
     src/auto_offset_tests.cpp
     src/branch_tests.cpp
     src/clipboard_tests.cpp

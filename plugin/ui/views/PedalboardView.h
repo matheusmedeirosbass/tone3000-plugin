@@ -46,7 +46,9 @@ public:
   std::function<void()> onOpenTuner;
 
   void paint(juce::Graphics& g) override;
+  void paintOverChildren(juce::Graphics& g) override;
   void resized() override;
+  void mouseDown(const juce::MouseEvent& e) override;
 
 public:
   struct KnobSpec {
@@ -62,7 +64,8 @@ private:
   // Vertical slider bound to a normalised parameter (synth pedal).
   class ParamSlider : public juce::Component {
   public:
-    ParamSlider(Backend& backend, const char* paramId, juce::String label, juce::Colour ink);
+    ParamSlider(Backend& backend, const char* paramId, juce::String label, juce::Colour ink,
+                bool bipolar = false);
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
@@ -73,19 +76,27 @@ private:
     ParamBinding binding_;
     juce::String label_;
     juce::Colour ink_;
+    bool bipolar_ = false;
   };
 
   // One rearrangeable stompbox.
-  class Pedal : public juce::Component {
+  // Visual style per pedal: maximum evocation of the reference hardware
+  // (colour, enclosure shape, control layout, materials), alternative
+  // names only -- no logos or trademarks (phase 4 design pass).
+  enum class PedalStyle { bossCompact, mxrComp, ehxSynth, bassX, toneHammer, graphicEq, ratBlack };
+
+  class Pedal : public juce::Component, private juce::Timer {
   public:
     Pedal(Services& services, int pedalId, juce::String title, juce::String subtitle,
           juce::Colour body, juce::Colour ink, const char* powerParamId,
           std::vector<KnobSpec> knobs, std::unique_ptr<Popover> deck,
-          const char* secondSwitchParamId = nullptr, juce::String secondSwitchLabel = {});
+          const char* secondSwitchParamId = nullptr, juce::String secondSwitchLabel = {},
+          PedalStyle style = PedalStyle::bossCompact);
     // Synth variant: sliders instead of knobs.
     Pedal(Services& services, int pedalId, juce::String title, juce::String subtitle,
           juce::Colour body, juce::Colour ink, const char* powerParamId,
-          std::vector<std::pair<const char*, const char*>> sliders);
+          std::vector<std::pair<const char*, const char*>> sliders,
+          PedalStyle style = PedalStyle::ehxSynth, bool bipolarSliders = false);
     ~Pedal() override;
 
     int pedalId() const { return pedalId_; }
@@ -97,9 +108,13 @@ private:
 
     std::function<void(Pedal&, juce::Point<int>)> onDragMove;
     std::function<void(Pedal&)> onDragEnd;
+    std::function<void(Pedal&)> onShelfClick;  // add to chain
+    bool inShelf = false;
 
   private:
     void toggleDeck();
+    void timerCallback() override { repaint(); }  // GR LED row
+    PedalStyle style_ = PedalStyle::bossCompact;
     Services& services_;
     int pedalId_;
     juce::String title_, subtitle_;
@@ -131,6 +146,8 @@ private:
     AmpBlock(Services& services, ChainScreen& chain);
     void paint(juce::Graphics& g) override;
     void resized() override;
+    std::function<void()> onOpenCapture;  // expand chain to full board
+    juce::Rectangle<int> openCaptureButton() const { return openCapture_; }
 
   private:
     void syncSource();
@@ -141,7 +158,7 @@ private:
     std::unique_ptr<ParamTextToggle> ultraLo_, ultraHi_, pad_;
     ParamBinding midFreq_;
     std::array<juce::Rectangle<int>, 5> midFreqButtons_;
-    juce::Rectangle<int> captureButton_, headButton_;
+    juce::Rectangle<int> captureButton_, headButton_, openCapture_;
     void mouseDown(const juce::MouseEvent& e) override;
   };
 
@@ -157,7 +174,7 @@ private:
     Services& services_;
     ParamBinding power_, voice_;
     std::unique_ptr<ParamKnob> mic_, level_;
-    std::array<juce::Rectangle<int>, 5> voiceButtons_;
+    std::array<juce::Rectangle<int>, 6> voiceButtons_;
     juce::Rectangle<int> footswitch_;
     juce::Rectangle<int> loadIrButton_;
     std::unique_ptr<juce::FileChooser> irChooser_;
@@ -165,6 +182,10 @@ private:
   };
 
   void layoutPedals(bool animate);
+  void openCaptureOverlay();
+  void closeCaptureOverlay();
+  bool captureOverlayOpen_ = false;
+  juce::Rectangle<int> overlayClose_;
   void pedalDragged(Pedal& pedal, juce::Point<int> centreInBoard);
   void pedalDropped(Pedal& pedal);
   std::array<int, bassboard::kCount> currentOrder() const;
@@ -176,6 +197,10 @@ private:
   TunerPedal tuner_;
   std::array<std::unique_ptr<Pedal>, bassboard::kCount> pedals_;  // by pedal id
   ParamBinding boardOrder_;
+  ParamBinding boardActive_;
+  juce::Rectangle<int> shelfArea_;
+  int activeMask() const;
+  void setPedalActive(int pedalId, bool active);
   std::array<juce::Rectangle<int>, bassboard::kCount> slots_;
   int dragSlotHighlight_ = -1;
 };

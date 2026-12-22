@@ -71,6 +71,15 @@ constexpr SliderDefault kSliders[] = {
     {"bassHeadMidFreq", 0.25f},    {"bassHeadTreble", 0.571f},
     {"bassCabVoice", 0.0f},        {"bassCabMic", 0.4f},
     {"bassCabLevel", 0.8f},        {"bassBoardOrder", 0.0f},
+    {"bassOctMode", 0.5f},         {"bassCompInput", 0.5f},
+    {"bassCompOutput", 0.5f},      {"bassCompAttackUs", 0.624f},
+    {"bassCompReleaseMs", 0.448f}, {"bassCompRatioIdx", 0.0f},
+    {"bassEqBand1", 0.5f},         {"bassEqBand2", 0.5f},
+    {"bassEqBand3", 0.5f},         {"bassEqBand4", 0.5f},
+    {"bassEqBand5", 0.5f},         {"bassEqBand6", 0.5f},
+    {"bassEqBand7", 0.5f},         {"bassEqBand8", 0.5f},
+    {"bassRatDistortion", 0.4f},   {"bassRatFilter", 0.5f},
+    {"bassRatVolume", 0.6f},       {"bassBoardActive", 1.0f},
 };
 struct ToggleDefault {
   const char* id;

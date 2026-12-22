@@ -16,8 +16,8 @@ Knob::Options mainKnob() {
   o.label = "Comp";
   o.size = theme::kKnobSizeSecondary;
   o.thumb = Knob::Thumb::secondary;
-  o.scale = &scales::compThresholdDb();
-  o.defaultValue = static_cast<float>(scales::compThresholdDb().fromDisplay(-18));
+  o.scale = &scales::compInOutDb();
+  o.defaultValue = static_cast<float>(scales::compInOutDb().fromDisplay(0));
   o.help = help::Key::bassComp;
   return o;
 }
@@ -26,7 +26,7 @@ Knob::Options mainKnob() {
 
 BassCompGroup::BassCompGroup(Services& services)
     : services_(services),
-      knob_(services.backend, "bassCompThreshold", mainKnob()),
+      knob_(services.backend, "bassCompInput", mainKnob()),
       power_(services.backend, "bassCompOn", help::Key::bassCompPower),
       deck_(services) {
   a11y::makeGroup(*this, "Bass Compressor");

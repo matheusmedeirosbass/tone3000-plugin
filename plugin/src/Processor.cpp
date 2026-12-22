@@ -226,6 +226,20 @@ void TONE3000Processor::resolveParamRefs() {
   paramRefs.bassCabMic = get("bassCabMic");
   paramRefs.bassCabLevel = get("bassCabLevel");
   paramRefs.bassBoardOrder = get("bassBoardOrder");
+  paramRefs.bassOctMode = get("bassOctMode");
+  paramRefs.bassCompInput = get("bassCompInput");
+  paramRefs.bassCompOutput = get("bassCompOutput");
+  paramRefs.bassCompAttackUs = get("bassCompAttackUs");
+  paramRefs.bassCompReleaseMs = get("bassCompReleaseMs");
+  paramRefs.bassCompRatioIdx = get("bassCompRatioIdx");
+  paramRefs.bassEqOn = get("bassEqOn");
+  for (int i = 0; i < 8; ++i)
+    paramRefs.bassEqBand[i] = get("bassEqBand" + juce::String(i + 1));
+  paramRefs.bassRatOn = get("bassRatOn");
+  paramRefs.bassRatDistortion = get("bassRatDistortion");
+  paramRefs.bassRatFilter = get("bassRatFilter");
+  paramRefs.bassRatVolume = get("bassRatVolume");
+  paramRefs.bassBoardActive = get("bassBoardActive");
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createParameterLayout() {
@@ -548,7 +562,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
       juce::ParameterID{"bassCabOn", 90}, "Cabinet On", false));
   layout.add(std::make_unique<juce::AudioParameterChoice>(
       juce::ParameterID{"bassCabVoice", 91}, "Cabinet Voice",
-      juce::StringArray{"8x10", "4x10", "1x15", "DI (no cab)", "IR externo"}, 0));
+      juce::StringArray{"Geladeira 8x10", "DB 4x10", "1x15", "DI (no cab)", "IR externo", "Italiana 4x10"}, 0));
   layout.add(normParam("bassCabMic", 92, 0.4f));
   layout.add(normParam("bassCabLevel", 93, 0.8f));
   {
@@ -557,6 +571,45 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
       orders.add(bassboard::label(i));
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"bassBoardOrder", 94}, "Pedalboard Order", orders, 0));
+  }
+  // Phase 4: OC-3 mode (default OCT2 = old sessions unchanged), M87-style
+  // compressor controls, graphic EQ pedal. Old comp params (45-51) stay in
+  // the layout so sessions load; the M87 controls drive the DSP now.
+  layout.add(std::make_unique<juce::AudioParameterChoice>(
+      juce::ParameterID{"bassOctMode", 95}, "Octaver Mode",
+      juce::StringArray{"POLY", "OCT2", "DRIVE"}, 1));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompInput", 96}, "Comp Input", -20.0f, 20.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompOutput", 97}, "Comp Output", -20.0f, 20.0f, 0.0f));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompAttackUs", 98}, "Comp Attack", logRange(20.0f, 800.0f), 200.0f,
+      wholeUnitText("us")));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      juce::ParameterID{"bassCompReleaseMs", 99}, "Comp Release", logRange(50.0f, 1100.0f),
+      200.0f, wholeUnitText("ms")));
+  layout.add(std::make_unique<juce::AudioParameterChoice>(
+      juce::ParameterID{"bassCompRatioIdx", 100}, "Comp Ratio",
+      juce::StringArray{"4:1", "8:1", "12:1", "20:1"}, 0));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassEqOn", 101}, "Graphic EQ On", false));
+  for (int i = 0; i < 8; ++i)
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"bassEqBand" + juce::String(i + 1), 102 + i},
+        "EQ " + juce::String(static_cast<int>(BassGraphicEq::kFreqs[i])) + " Hz", -15.0f, 15.0f,
+        0.0f));
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      juce::ParameterID{"bassRatOn", 110}, "Rat Distortion On", false));
+  layout.add(normParam("bassRatDistortion", 111, 0.4f));
+  layout.add(normParam("bassRatFilter", 112, 0.5f));
+  layout.add(normParam("bassRatVolume", 113, 0.6f));
+  {
+    // Which pedals are in the chain (bitmask over bassboard::Pedal).
+    // Default 127 = all present: old sessions migrate to the full board.
+    juce::StringArray masks;
+    for (int i = 0; i < 128; ++i) masks.add(juce::String(i));
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"bassBoardActive", 114}, "Pedals In Chain", masks, 127));
   }
 
   return layout;
@@ -1170,6 +1223,8 @@ void TONE3000Processor::prepareToPlay(double sampleRate, int samplesPerBlock) {
   bassPreamp.prepare(sampleRate);
   bassHead.prepare(sampleRate);
   bassCab.prepare(sampleRate, juce::jmin(samplesPerBlock, 512));
+  bassEq.prepare(sampleRate);
+  bassRat.prepare(sampleRate);
 
   // Chain-edit fade: host-rate. Primed audible normally, but a device can
   // start while a fade session holds the chain (launch: state restore arms
@@ -1403,12 +1458,15 @@ void TONE3000Processor::updateCachedParameters() {
 
   // Bass pre-stage, in the engines' units.
   cacheBassCompOn = loadBool(paramRefs.bassCompOn);
-  cacheBassComp.thresholdDb = paramRefs.bassCompThreshold->load();
-  cacheBassComp.ratio = paramRefs.bassCompRatio->load();
-  cacheBassComp.attackMs = paramRefs.bassCompAttack->load();
-  cacheBassComp.releaseMs = paramRefs.bassCompRelease->load();
-  cacheBassComp.makeupDb = paramRefs.bassCompMakeup->load();
-  cacheBassComp.mix = paramRefs.bassCompMix->load();
+  cacheBassComp.inputDb = paramRefs.bassCompInput->load();
+  cacheBassComp.outputDb = paramRefs.bassCompOutput->load();
+  cacheBassComp.attackUs = paramRefs.bassCompAttackUs->load();
+  cacheBassComp.releaseMs = paramRefs.bassCompReleaseMs->load();
+  {
+    static constexpr float ratios[4] = {4.0f, 8.0f, 12.0f, 20.0f};
+    cacheBassComp.ratio =
+        ratios[juce::jlimit(0, 3, static_cast<int>(std::lround(paramRefs.bassCompRatioIdx->load())))];
+  }
   cacheBassDriveOn = loadBool(paramRefs.bassDriveOn);
   cacheBassDrive.gain = paramRefs.bassDrive->load();
   cacheBassDrive.boostDb = paramRefs.bassDriveBoost->load();
@@ -1425,7 +1483,8 @@ void TONE3000Processor::updateCachedParameters() {
   cacheBassOctOn = loadBool(paramRefs.bassOctOn);
   cacheBassOct.direct = paramRefs.bassOctDirect->load();
   cacheBassOct.oct1 = paramRefs.bassOct1->load();
-  cacheBassOct.oct2 = paramRefs.bassOct2->load();
+  cacheBassOct.control = paramRefs.bassOct2->load();
+  cacheBassOct.mode = static_cast<int>(std::lround(paramRefs.bassOctMode->load()));
   cacheBassSynthOn = loadBool(paramRefs.bassSynthOn);
   cacheBassSynth.trigger = paramRefs.bassSynthTrigger->load();
   cacheBassSynth.sub = paramRefs.bassSynthSub->load();
@@ -1452,6 +1511,14 @@ void TONE3000Processor::updateCachedParameters() {
   cacheBassCab.mic = paramRefs.bassCabMic->load();
   cacheBassCab.level = paramRefs.bassCabLevel->load();
   cacheBassBoardOrder = static_cast<int>(std::lround(paramRefs.bassBoardOrder->load()));
+  cacheBassEqOn = loadBool(paramRefs.bassEqOn);
+  for (int i = 0; i < 8; ++i)
+    cacheBassEq.bandDb[static_cast<size_t>(i)] = paramRefs.bassEqBand[i]->load();
+  cacheBassRatOn = loadBool(paramRefs.bassRatOn);
+  cacheBassRat.distortion = paramRefs.bassRatDistortion->load();
+  cacheBassRat.filter = paramRefs.bassRatFilter->load();
+  cacheBassRat.volume = paramRefs.bassRatVolume->load();
+  cacheBassBoardActive = static_cast<int>(std::lround(paramRefs.bassBoardActive->load()));
 }
 
 // ##########################
@@ -2277,7 +2344,13 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
   // (bit-exact); re-enabling resets detector/filter state.
   // The five rearrangeable pedals run in board order (bassBoardOrder,
   // BassBoardOrder.h); tuner is at the input, amp/cabinet at the end.
-  for (const int pedal : bassboard::decode(cacheBassBoardOrder)) {
+  if (cacheBassBoardOrder != cachedBoardOrderIndex) {
+    cachedBoardOrderIndex = cacheBassBoardOrder;
+    cachedBoardOrder = bassboard::decode(cacheBassBoardOrder);
+  }
+  for (const int pedal : cachedBoardOrder) {
+    if ((cacheBassBoardActive & (1 << pedal)) == 0)
+      continue;  // on the shelf: out of the signal path entirely
     switch (pedal) {
       case bassboard::kComp:
         if (cacheBassCompOn) {
@@ -2286,6 +2359,7 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             bassComp.reset();
           bassComp.setParams(cacheBassComp);
           bassComp.process(buffer);
+          bassCompGrDb.store(bassComp.currentGainReductionDb());
         }
         bassCompWasEnabled = cacheBassCompOn;
         break;
@@ -2328,6 +2402,26 @@ void TONE3000Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
           bassPreamp.process(buffer);
         }
         bassPreampWasEnabled = cacheBassPreampOn;
+        break;
+      case bassboard::kEq:
+        if (cacheBassEqOn) {
+          T3K_PROFILE_STAGE("BassEq");
+          if (!bassEqWasEnabled)
+            bassEq.reset();
+          bassEq.setParams(cacheBassEq);
+          bassEq.process(buffer);
+        }
+        bassEqWasEnabled = cacheBassEqOn;
+        break;
+      case bassboard::kRat:
+        if (cacheBassRatOn) {
+          T3K_PROFILE_STAGE("BassRat");
+          if (!bassRatWasEnabled)
+            bassRat.reset();
+          bassRat.setParams(cacheBassRat);
+          bassRat.process(buffer);
+        }
+        bassRatWasEnabled = cacheBassRatOn;
         break;
       default:
         break;
