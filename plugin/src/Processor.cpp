@@ -132,7 +132,7 @@ TONE3000Processor::TONE3000Processor()
 
 // One-time string-keyed lookups; everything after this reads the atomics.
 void TONE3000Processor::resolveParamRefs() {
-  auto get = [this](const char* id) { return parameters.getRawParameterValue(id); };
+  auto get = [this](const juce::String& id) { return parameters.getRawParameterValue(id); };
   paramRefs.inputLevel = get("inputLevel");
   paramRefs.outputLevel = get("outputLevel");
   paramRefs.outputBalance = get("outputBalance");
