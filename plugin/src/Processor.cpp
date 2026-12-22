@@ -605,11 +605,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
   layout.add(normParam("bassRatVolume", 113, 0.6f));
   {
     // Which pedals are in the chain (bitmask over bassboard::Pedal).
-    // Default 127 = all present: old sessions migrate to the full board.
+    // Default 49 = Compressor + Tom Forte + Equalizador (lean worship
+    // chain, phase 5); the rest wait on the shelf. Saved sessions keep
+    // their own mask.
     juce::StringArray masks;
     for (int i = 0; i < 128; ++i) masks.add(juce::String(i));
     layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{"bassBoardActive", 114}, "Pedals In Chain", masks, 127));
+        juce::ParameterID{"bassBoardActive", 114}, "Pedals In Chain", masks, 49));
   }
 
   return layout;

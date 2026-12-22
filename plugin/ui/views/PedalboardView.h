@@ -61,6 +61,31 @@ public:
   };
 
 private:
+  // Pedal knob drawn like hardware: big black knob, small uppercase
+  // label that always fits its cell, value shown in place of the label
+  // while dragging (phase 5: parameter labels were cut/overlapping).
+  class PedalKnob : public juce::Component, public juce::TooltipClient {
+  public:
+    PedalKnob(Backend& backend, const KnobSpec& spec, juce::Colour ink);
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
+    juce::String getTooltip() override { return tooltip_; }
+  private:
+    ParamBinding binding_;
+    juce::String label_;
+    const KnobScale* scale_;
+    float defaultNorm_;
+    bool bipolar_ = false;
+    juce::Colour ink_;
+    float dragStartValue_ = 0.0f;
+    int dragStartY_ = 0;
+    bool dragging_ = false;
+    juce::String tooltip_;
+  };
+
   // Vertical slider bound to a normalised parameter (synth pedal).
   class ParamSlider : public juce::Component {
   public:
@@ -100,6 +125,9 @@ private:
     ~Pedal() override;
 
     int pedalId() const { return pedalId_; }
+    int naturalWidth() const;   // each pedal keeps its own enclosure shape
+    int naturalHeight() const;  // (wide RAT/synth, tall compacts, ...)
+    void setShelfMode(bool shelf);
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -124,7 +152,7 @@ private:
     // Engage + AGS pair): armed independently, only audible with power on.
     std::unique_ptr<ParamBinding> secondSwitch_;
     juce::String secondSwitchLabel_;
-    std::vector<std::unique_ptr<ParamKnob>> knobs_;
+    std::vector<std::unique_ptr<PedalKnob>> knobs_;
     std::vector<std::unique_ptr<ParamSlider>> sliders_;
     std::unique_ptr<Popover> deck_;
     juce::Rectangle<int> footswitch_;
@@ -154,7 +182,7 @@ private:
     Services& services_;
     ChainScreen& chain_;
     ParamBinding source_;
-    std::unique_ptr<ParamKnob> gain_, master_, bass_, mid_, treble_;
+    std::unique_ptr<PedalKnob> gain_, master_, bass_, mid_, treble_;
     std::unique_ptr<ParamTextToggle> ultraLo_, ultraHi_, pad_;
     ParamBinding midFreq_;
     std::array<juce::Rectangle<int>, 5> midFreqButtons_;
@@ -173,12 +201,26 @@ private:
     void openIrChooser();
     Services& services_;
     ParamBinding power_, voice_;
-    std::unique_ptr<ParamKnob> mic_, level_;
+    std::unique_ptr<PedalKnob> mic_, level_;
     std::array<juce::Rectangle<int>, 6> voiceButtons_;
     juce::Rectangle<int> footswitch_;
     juce::Rectangle<int> loadIrButton_;
     std::unique_ptr<juce::FileChooser> irChooser_;
     juce::String irError_;
+  };
+
+  // Opaque capture overlay: solid background + its own close button
+  // in a top strip the chain screen never covers (phase 5 fix: the
+  // chain screen paints no background, so it floated transparently
+  // over the board and swallowed the "Voltar a board" click).
+  class CaptureOverlay : public juce::Component {
+  public:
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    std::function<void()> onClose;
+    juce::Rectangle<int> closeButton() const {
+      return {getWidth() - 30 - 150, 10, 150, 30};
+    }
   };
 
   void layoutPedals(bool animate);
@@ -192,6 +234,7 @@ private:
 
   Services& services_;
   ChainScreen chain_;
+  CaptureOverlay overlay_;
   AmpBlock amp_;
   CabBlock cab_;
   TunerPedal tuner_;
