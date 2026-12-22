@@ -286,6 +286,31 @@ inline const KnobScale& headTrebleDb() {
   static const KnobScale s = linear(-20, 15, "dB", 1);
   return s;
 }
+inline const KnobScale& headMidFreqSteps() {
+  // SVT mid selector: 220/450/800/1.6k/3k Hz detents (phase 6 Freq knob).
+  static const KnobScale s = [] {
+    KnobScale c;
+    const auto hz = [](double n) {
+      static const double f[5] = {220, 450, 800, 1600, 3000};
+      return f[std::min(4, std::max(0, static_cast<int>(std::lround(n * 4))))];
+    };
+    c.toDisplay = hz;
+    c.fromDisplay = [](double d) {
+      static const double f[5] = {220, 450, 800, 1600, 3000};
+      int best = 0;
+      for (int i = 1; i < 5; ++i)
+        if (std::abs(d - f[i]) < std::abs(d - f[best])) best = i;
+      return best / 4.0;
+    };
+    c.format = [hz](double n) {
+      const double v = hz(n);
+      return v >= 1000 ? labels::toFixed(v / 1000, 1) + "k Hz" : labels::toFixed(v, 0) + " Hz";
+    };
+    c.editText = [hz](double n) { return labels::toFixed(hz(n), 0); };
+    return c;
+  }();
+  return s;
+}
 
 // Phase 4: M87-style comp (Input/Output +/-20 dB, Attack 20-800 us log,
 // Release 50-1100 ms log, Ratio 4/8/12/20 detents), OC-3 mode detents,

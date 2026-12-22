@@ -73,7 +73,11 @@ private:
     void mouseUp(const juce::MouseEvent& e) override;
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
     juce::String getTooltip() override { return tooltip_; }
+    // Phase 6: drawn over the pedal artwork at the mapped position --
+    // knob only (the art carries the label), value pill while dragging.
+    void setOverlay(bool overlay) { overlay_ = overlay; repaint(); }
   private:
+    bool overlay_ = false;
     ParamBinding binding_;
     juce::String label_;
     const KnobScale* scale_;
@@ -95,8 +99,11 @@ private:
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    void setOverlay(bool overlay, juce::Colour cap) { overlay_ = overlay; cap_ = cap; repaint(); }
 
   private:
+    bool overlay_ = false;
+    juce::Colour cap_ = juce::Colours::white;
     void setFromY(int y);
     ParamBinding binding_;
     juce::String label_;
@@ -140,6 +147,9 @@ private:
     bool inShelf = false;
 
   private:
+    struct ArtMap;  // artwork + control positions (PedalboardView.cpp)
+    const ArtMap& artMap() const;
+    juce::Rectangle<int> artBounds() const;
     void toggleDeck();
     void timerCallback() override { repaint(); }  // GR LED row
     PedalStyle style_ = PedalStyle::bossCompact;
@@ -161,11 +171,15 @@ private:
     bool dragging_ = false;
   };
 
-  class TunerPedal : public juce::Component {
+  class TunerPedal : public juce::Component, private juce::Timer {
   public:
+    explicit TunerPedal(Services& services) : services_(services) { startTimerHz(12); }
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
     std::function<void()> onClick;
+  private:
+    void timerCallback() override { repaint(); }  // live note on the display
+    Services& services_;
   };
 
   // Amp block: source switch + classic head controls / capture chain.
@@ -182,10 +196,10 @@ private:
     Services& services_;
     ChainScreen& chain_;
     ParamBinding source_;
-    std::unique_ptr<PedalKnob> gain_, master_, bass_, mid_, treble_;
-    std::unique_ptr<ParamTextToggle> ultraLo_, ultraHi_, pad_;
-    ParamBinding midFreq_;
-    std::array<juce::Rectangle<int>, 5> midFreqButtons_;
+    std::unique_ptr<PedalKnob> gain_, master_, bass_, mid_, treble_, freq_;
+    ParamBinding ultraLo_, ultraHi_, pad_;
+    juce::Rectangle<int> ultraHiHit_, ultraLoHit_, padHit_, powerHit_;
+    juce::Rectangle<int> artRect() const;  // Head 300 artwork area
     juce::Rectangle<int> captureButton_, headButton_, openCapture_;
     void mouseDown(const juce::MouseEvent& e) override;
   };
@@ -200,7 +214,7 @@ private:
   private:
     void openIrChooser();
     Services& services_;
-    ParamBinding power_, voice_;
+    ParamBinding power_, voice_, micParam_;
     std::unique_ptr<PedalKnob> mic_, level_;
     std::array<juce::Rectangle<int>, 6> voiceButtons_;
     juce::Rectangle<int> footswitch_;

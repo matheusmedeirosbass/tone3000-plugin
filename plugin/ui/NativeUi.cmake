@@ -20,6 +20,17 @@ if (NOT TARGET NativeUiAssets)
             "${T3K_UI_DIR}/assets/Arimo-BoldItalic.ttf"
             "${T3K_UI_DIR}/assets/t3k.svg"
             "${T3K_UI_DIR}/assets/t3k-mark.svg"
+            # Worship Station pedal/head artwork (phase 6, approved by
+            # Matheus; see assets/pedals/process_assets.py for provenance)
+            "${T3K_UI_DIR}/assets/pedals/afinador.png"
+            "${T3K_UI_DIR}/assets/pedals/compressor.png"
+            "${T3K_UI_DIR}/assets/pedals/sub-oitava.png"
+            "${T3K_UI_DIR}/assets/pedals/bass-synth.png"
+            "${T3K_UI_DIR}/assets/pedals/empurrao.png"
+            "${T3K_UI_DIR}/assets/pedals/tom-forte.png"
+            "${T3K_UI_DIR}/assets/pedals/equalizador.png"
+            "${T3K_UI_DIR}/assets/pedals/roedor.png"
+            "${T3K_UI_DIR}/assets/pedals/head-300.png"
     )
     # Plugin formats are shared libraries; the object code needs to be PIC.
     set_target_properties(NativeUiAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)
