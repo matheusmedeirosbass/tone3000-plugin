@@ -214,15 +214,15 @@ TEST(BassPhase3CabTest, VoicesHaveCharacterAndPressure) {
   EXPECT_LT(gainDbAt(BassCabinet::kFridge810, 0.4f, 1000), -2.5);
   EXPECT_LT(gainDbAt(BassCabinet::kFridge810, 0.4f, 4000), -9.0);
   // 4x10 articulated: less low weight than the fridge, far more top.
-  EXPECT_LT(gainDbAt(BassCabinet::kCab410, 0.4f, 60),
+  EXPECT_LT(gainDbAt(BassCabinet::kDb410, 0.4f, 60),
             gainDbAt(BassCabinet::kFridge810, 0.4f, 60) - 2.0);
-  EXPECT_GT(gainDbAt(BassCabinet::kCab410, 0.4f, 4000),
+  EXPECT_GT(gainDbAt(BassCabinet::kDb410, 0.4f, 4000),
             gainDbAt(BassCabinet::kFridge810, 0.4f, 4000) + 4.0);
   // 1x15 round/deep: deepest 60 Hz, mids back, soft top.
   EXPECT_GT(gainDbAt(BassCabinet::kCab115, 0.4f, 60),
             gainDbAt(BassCabinet::kFridge810, 0.4f, 60) + 1.0);
   EXPECT_LT(gainDbAt(BassCabinet::kCab115, 0.4f, 1000),
-            gainDbAt(BassCabinet::kCab410, 0.4f, 1000) - 2.5);
+            gainDbAt(BassCabinet::kDb410, 0.4f, 1000) - 2.5);
   // DI stays direct.
   EXPECT_NEAR(gainDbAt(BassCabinet::kDi, 0.4f, 100), 0.0, 0.1);
   EXPECT_NEAR(gainDbAt(BassCabinet::kDi, 0.4f, 8000), 0.0, 0.1);

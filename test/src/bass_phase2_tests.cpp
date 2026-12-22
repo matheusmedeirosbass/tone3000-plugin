@@ -182,7 +182,7 @@ TEST(BassCabinetTest, VoicesRollOffTop) {
   EXPECT_GT(binMag(runCab(BassCabinet::kFridge810, 80), 80), 0.2);
   // 1x15 darker than 4x10 up top.
   EXPECT_LT(binMag(runCab(BassCabinet::kCab115, 6000), 6000),
-            binMag(runCab(BassCabinet::kCab410, 6000), 6000));
+            binMag(runCab(BassCabinet::kDb410, 6000), 6000));
 }
 
 TEST(BassBoardOrderTest, EncodeDecodeAndReorderMatters) {
