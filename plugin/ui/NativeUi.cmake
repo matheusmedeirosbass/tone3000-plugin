@@ -13,6 +13,7 @@ if (NOT TARGET NativeUiAssets)
         HEADER_NAME UiBinaryData.h
         SOURCES
             "${T3K_UI_DIR}/assets/RobotoMono-Regular.ttf"
+            "${T3K_UI_DIR}/assets/Oswald-SemiBold.ttf"
             "${T3K_UI_DIR}/assets/RobotoMono-Bold.ttf"
             "${T3K_UI_DIR}/assets/Arimo-Regular.ttf"
             "${T3K_UI_DIR}/assets/Arimo-Bold.ttf"
@@ -31,6 +32,12 @@ if (NOT TARGET NativeUiAssets)
             "${T3K_UI_DIR}/assets/pedals/equalizador.png"
             "${T3K_UI_DIR}/assets/pedals/roedor.png"
             "${T3K_UI_DIR}/assets/pedals/head-300.png"
+            "${T3K_UI_DIR}/assets/pedals/caixa-geladeira.png"
+            "${T3K_UI_DIR}/assets/pedals/caixa-db.png"
+            "${T3K_UI_DIR}/assets/pedals/caixa-italiana.png"
+            "${T3K_UI_DIR}/assets/pedals/caixa-1x15.png"
+            "${T3K_UI_DIR}/assets/pedals/caixa-di.png"
+            "${T3K_UI_DIR}/assets/pedals/caixa-ir.png"
     )
     # Plugin formats are shared libraries; the object code needs to be PIC.
     set_target_properties(NativeUiAssets PROPERTIES POSITION_INDEPENDENT_CODE ON)

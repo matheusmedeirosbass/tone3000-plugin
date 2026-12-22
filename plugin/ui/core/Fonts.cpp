@@ -57,6 +57,13 @@ juce::Font Fonts::sans(float px, bool bold, bool italic) {
   return juce::Font(juce::FontOptions(arimo(*cache, bold, italic)).withPointHeight(px));
 }
 
+juce::Font Fonts::display(float px) {
+  Hold cache;
+  auto face = lazily(cache->oswald, UiBinaryData::OswaldSemiBold_ttf,
+                     UiBinaryData::OswaldSemiBold_ttfSize);
+  return juce::Font(juce::FontOptions(face).withPointHeight(px));
+}
+
 juce::Font Fonts::mono(float px, bool bold) {
   Hold cache;
   return juce::Font(juce::FontOptions(robotoMono(*cache, bold)).withPointHeight(px));

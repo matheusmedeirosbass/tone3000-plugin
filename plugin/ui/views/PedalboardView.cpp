@@ -67,6 +67,32 @@ void drawLedOverlay(juce::Graphics& g, juce::Point<int> c, bool on, juce::Colour
   }
 }
 
+// Phase 7, option A approved by Matheus: dark-metal panel button with
+// bevel, projected shadow, red LED + red base line when active.
+// Oswald SemiBold uppercase, text centred in the button.
+void drawMetalButton(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& label,
+                     bool active, float fontPx = 11.0f) {
+  auto box = r.toFloat();
+  g.setColour(juce::Colours::black.withAlpha(0.55f));
+  g.fillRoundedRectangle(box.translated(0, 3), 6.0f);
+  juce::ColourGradient grad(col(active ? 0xff3d4048 : 0xff34373f), box.getX(), box.getY(),
+                            col(0xff17181c), box.getX(), box.getBottom(), false);
+  g.setGradientFill(grad);
+  g.fillRoundedRectangle(box, 6.0f);
+  g.setColour(juce::Colours::white.withAlpha(0.28f));
+  g.drawLine(box.getX() + 6, box.getY() + 1.2f, box.getRight() - 6, box.getY() + 1.2f, 1.2f);
+  g.setColour(juce::Colours::black.withAlpha(0.65f));
+  g.drawRoundedRectangle(box.reduced(0.5f), 6.0f, 1.0f);
+  if (active) {
+    g.setColour(col(0xffd93a2a));
+    g.fillRect(box.getX() + 8, box.getBottom() - 3.0f, box.getWidth() - 16, 2.0f);
+  }
+  drawLedOverlay(g, {r.getX() + 12, r.getCentreY()}, active, col(0xffd93a2a), 3.0f);
+  g.setColour(active ? col(0xffffffff) : col(0xffc9ccd4));
+  g.setFont(Fonts::display(fontPx));
+  g.drawText(label.toUpperCase(), r, juce::Justification::centred, false);
+}
+
 // Pedal palette: evoke the references, own names (see FASE2.md).
 const juce::Colour kCompBody = col(0xff7d8fa3);     // blue-grey metal (M87-like)
 const juce::Colour kOctBody = col(0xff5a2d1c);      // Boss-compact brown
@@ -251,13 +277,22 @@ void PedalboardView::PedalKnob::paint(juce::Graphics& g) {
     g.drawLine(c.x + std::sin(a) * r1, c.y - std::cos(a) * r1, c.x + std::sin(a) * r2,
                c.y - std::cos(a) * r2, 1.4f);
   }
-  // Black hardware knob with a white pointer.
-  juce::ColourGradient grad(col(0xff3c3e44), (float)face.getX(), (float)face.getY(),
+  // Black hardware knob with a white pointer, same drawing as the
+  // overlay pedal knobs (shadow, gradient, specular shine).
+  g.setColour(juce::Colours::black.withAlpha(0.5f));
+  g.fillEllipse(face.toFloat().translated(0, 3).expanded(1.5f));
+  juce::ColourGradient grad(col(0xff4a4d54), (float)face.getX(), (float)face.getY(),
                             col(0xff101114), (float)face.getX(), (float)face.getBottom(), false);
   g.setGradientFill(grad);
   g.fillEllipse(face.toFloat());
   g.setColour(juce::Colours::black.withAlpha(0.6f));
   g.drawEllipse(face.toFloat().reduced(0.5f), 1.2f);
+  g.setColour(juce::Colours::white.withAlpha(0.35f));
+  juce::Path shine;
+  const auto shineBox = face.toFloat().reduced(1.5f);
+  shine.addArc(shineBox.getX(), shineBox.getY(), shineBox.getWidth(), shineBox.getHeight(),
+               juce::degreesToRadians(-150.0f), juce::degreesToRadians(-40.0f), true);
+  g.strokePath(shine, juce::PathStrokeType(1.6f));
   g.setColour(col(0xff2a2c31));
   g.fillEllipse(face.toFloat().reduced(d * 0.16f));
   const float a = juce::degreesToRadians(angle);
@@ -267,7 +302,7 @@ void PedalboardView::PedalKnob::paint(juce::Graphics& g) {
              c.x + std::sin(a) * d * 0.44f, c.y - std::cos(a) * d * 0.44f, 3.0f);
   // Label, or the live value while dragging: always inside the cell.
   g.setColour(ink_.withAlpha(0.95f));
-  g.setFont(Fonts::sans(getWidth() >= 52 ? 10.0f : 8.0f, true));
+  g.setFont(Fonts::display(getWidth() >= 52 ? 11.0f : 9.0f));
   const juce::String text = dragging_ && scale_ != nullptr
                                 ? scale_->format(v)
                                 : label_.toUpperCase();
@@ -329,17 +364,22 @@ const PedalboardView::Pedal::ArtMap& PedalboardView::Pedal::artMap() const {
   static const ArtMap oct{{suboitava_png, suboitava_pngSize, .245f, .115f, .805f, .825f},
                           {{.333f, .294f}, {.445f, .289f}, {.555f, .284f}, {.666f, .279f}},
                           {}, 0, 0, juce::Colours::white, {.545f, .618f}, {.666f, .405f}, 0xffd93a2a, {}, {}};
-  static const ArtMap synth{{basssynth_png, basssynth_pngSize, .050f, .140f, .950f, .860f},
+  // Phase 7: Bass Synth redrawn in the original's format (white
+  // border, VOICE MIX / FILTER SWEEP sections, green graphics).
+  static const ArtMap synth{{basssynth_png, basssynth_pngSize, .040f, .040f, .960f, .955f},
                             {},
-                            {.135f, .217f, .297f, .378f, .458f, .540f, .621f, .702f, .783f, .864f},
-                            .28f, .56f, juce::Colours::white, {.504f, .729f}, {.879f, .182f}, 0xffd93a2a, {}, {}};
+                            {.178f, .263f, .347f, .428f, .508f, .587f, .663f, .737f, .809f, .882f},
+                            .205f, .490f, juce::Colours::white, {.552f, .795f}, {.547f, .640f}, 0xffd93a2a, {}, {}};
   static const ArtMap drive{{empurrao_png, empurrao_pngSize, .110f, .060f, .890f, .975f},
                             {{.30f, .28f}, {.50f, .27f}, {.71f, .26f}},
                             {}, 0, 0, juce::Colours::white, {.52f, .65f}, {.73f, .42f}, 0xffd93a2a, {}, {}};
-  static const ArtMap pre{{tomforte_png, tomforte_pngSize, .070f, .095f, .945f, .830f},
-                          {{.40f, .24f}, {.50f, .24f}, {.60f, .24f}, {.40f, .44f}, {.50f, .44f}, {.60f, .44f}},
-                          {}, 0, 0, juce::Colours::white, {.21f, .68f}, {.26f, .61f}, 0xff3a8fd9,
-                          {.76f, .68f}, {.72f, .61f}};
+  // Phase 7: Tom Forte redrawn in the original's format (knob arc
+  // Gain/Treble/Bass/Mid Freq/Mid Level/Master, script, nameplate).
+  // Knob order: Gain, Bass, MidFreq, Mid, Treble, Master.
+  static const ArtMap pre{{tomforte_png, tomforte_pngSize, .035f, .035f, .935f, .885f},
+                          {{.235f, .350f}, {.545f, .250f}, {.385f, .415f}, {.575f, .405f}, {.360f, .255f}, {.725f, .315f}},
+                          {}, 0, 0, juce::Colours::white, {.305f, .600f}, {.255f, .135f}, 0xff3a8fd9,
+                          {.715f, .575f}, {.480f, .445f}};
   static const ArtMap eq{{equalizador_png, equalizador_pngSize, .185f, .115f, .815f, .935f},
                          {},
                          {.262f, .331f, .399f, .467f, .535f, .602f, .669f, .737f},
@@ -406,8 +446,8 @@ int PedalboardView::Pedal::naturalWidth() const {
   // Phase 6: sizes follow the artwork aspect (each enclosure's real
   // shape): tall compacts, wide synth/preamp rectangles, square RAT.
   switch (style_) {
-    case PedalStyle::ehxSynth: return 280;
-    case PedalStyle::toneHammer: return 298;
+    case PedalStyle::ehxSynth: return 238;
+    case PedalStyle::toneHammer: return 200;
     case PedalStyle::ratBlack: return 135;
     case PedalStyle::graphicEq: return 130;
     case PedalStyle::bassX: return 143;
@@ -422,8 +462,8 @@ int PedalboardView::Pedal::naturalHeight() const {
     case PedalStyle::bossCompact: return 226;
     case PedalStyle::graphicEq: return 212;
     case PedalStyle::bassX: return 208;
-    case PedalStyle::ehxSynth: return 96;
-    case PedalStyle::toneHammer: return 120;
+    case PedalStyle::ehxSynth: return 238;
+    case PedalStyle::toneHammer: return 226;
     case PedalStyle::ratBlack: return 188;
   }
   return 210;
@@ -654,18 +694,11 @@ void PedalboardView::AmpBlock::paint(juce::Graphics& g) {
   g.drawRoundedRectangle(box.reduced(0.5f), 10.0f, 1.0f);
   const bool classic = source_.normalised() > 0.5f;
   g.setColour(kInkLight);
-  g.setFont(Fonts::sans(16, true));
-  g.drawText(classic ? "Head 300" : "Amplificador", juce::Rectangle<int>{14, 8, 220, 22},
+  g.setFont(Fonts::display(17));
+  g.drawText(classic ? "HEAD 300" : "AMPLIFICADOR", juce::Rectangle<int>{14, 8, 220, 22},
              juce::Justification::centredLeft, false);
-  auto drawButton = [&](juce::Rectangle<int> r, const juce::String& label, bool active) {
-    g.setColour(active ? col(0xffc93a3a) : col(0xff33363e));
-    g.fillRoundedRectangle(r.toFloat(), 5.0f);
-    g.setColour(kInkLight);
-    g.setFont(Fonts::sans(11, true));
-    g.drawText(label, r, juce::Justification::centred, false);
-  };
-  drawButton(captureButton_, "Captura", !classic);
-  drawButton(headButton_, "Head 300", classic);
+  drawMetalButton(g, captureButton_, "Captura", !classic, 12.0f);
+  drawMetalButton(g, headButton_, "Head 300", classic, 12.0f);
   if (!classic) {
     // Compact capture face: name + big button into the full chain.
     g.setColour(col(0xff0c0d10));
@@ -675,14 +708,10 @@ void PedalboardView::AmpBlock::paint(juce::Graphics& g) {
     for (int x = face.getX() + 4; x < face.getRight(); x += 7)
       g.fillRect((float)x, (float)face.getY() + 3, 2.0f, (float)face.getHeight() - 6);
     g.setColour(kInkLight);
-    g.setFont(Fonts::sans(15, true));
-    g.drawText("Captura de amplificador", face.withTrimmedBottom(44),
+    g.setFont(Fonts::display(16));
+    g.drawText("CAPTURA DE AMPLIFICADOR", face.withTrimmedBottom(44),
                juce::Justification::centred, false);
-    g.setColour(col(0xffc93a3a));
-    g.fillRoundedRectangle(openCapture_.toFloat(), 6.0f);
-    g.setColour(kInkLight);
-    g.setFont(Fonts::sans(13, true));
-    g.drawText("Abrir captura", openCapture_, juce::Justification::centred, false);
+    drawMetalButton(g, openCapture_, "Abrir captura", true, 13.0f);
     return;
   }
   // Phase 6: Head 300 front artwork (silver panel), live controls
@@ -774,172 +803,72 @@ void PedalboardView::CabBlock::paint(juce::Graphics& g) {
   for (int i = 0; i < 6; ++i)
     if (voiceIdx[i] == selVoice) voiceName = labels[i];
 
-  // ---- stage (left) ----
+  // ---- stage (left): photorealistic cabinet art (phase 7), each
+  // voice at its own format/relative size, base-aligned; microphone
+  // drawn in code in front, following the Mic knob (DI: no mic).
   const int ctrlX = getWidth() - 168;
   const auto stage = juce::Rectangle<int>{8, 8, ctrlX - 18, getHeight() - 16};
   const float floorY = (float)stage.getBottom() - 4.0f;
   g.setColour(kInkLight.withAlpha(0.14f));
   g.fillRect((float)stage.getX(), floorY, (float)stage.getWidth(), 1.2f);
 
-  // Real relative sizes (cm) from the approved preview.
-  struct CabSpec { float wCm, hCm; uint32_t grille; int cols, rows; bool piping, tweeter; };
-  const CabSpec spec = selVoice == 0 ? CabSpec{66, 122, 0xff5d7183, 2, 4, false, false}
-                       : selVoice == 1 ? CabSpec{61, 61, 0xff17181a, 2, 2, true, true}
-                       : selVoice == 5 ? CabSpec{58, 58, 0xffa79b85, 2, 2, false, false}
-                       : selVoice == 2 ? CabSpec{61, 46, 0xff1b1c1f, 1, 1, false, false}
-                       : selVoice == 4 ? CabSpec{58, 58, 0xff3a3d44, 2, 2, false, false}
-                                       : CabSpec{48, 32, 0xff26282e, 0, 0, false, false};  // DI
+  struct CabArt { float wCm, hCm; ArtSpec art; };
+  using namespace UiBinaryData;
+  const CabArt cabArt = selVoice == 0
+      ? CabArt{66, 122, {caixageladeira_png, caixageladeira_pngSize, 0, 0, 1, 1}}
+      : selVoice == 1 ? CabArt{61, 61, {caixadb_png, caixadb_pngSize, 0, 0, 1, 1}}
+      : selVoice == 5 ? CabArt{58, 58, {caixaitaliana_png, caixaitaliana_pngSize, 0, 0, 1, 1}}
+      : selVoice == 2 ? CabArt{61, 46, {caixa1x15_png, caixa1x15_pngSize, 0, 0, 1, 1}}
+      : selVoice == 4 ? CabArt{58, 58, {caixair_png, caixair_pngSize, 0, 0, 1, 1}}
+                      : CabArt{56, 30, {caixadi_png, caixadi_pngSize, 0, 0, 1, 1}};
   const float pxPerCm = juce::jmin((floorY - stage.getY()) / 122.0f,
-                                   (stage.getWidth() - 14) / 66.0f);
-  const float cabW = spec.wCm * pxPerCm;
-  const float cabH = spec.hCm * pxPerCm;
-  const float cabX = stage.getCentreX() - cabW * 0.5f;
-  const float cabY = floorY - cabH;
-  const auto cab = juce::Rectangle<float>{cabX, cabY, cabW, cabH};
-
-  // Floor shadow + depth (top/right side faces).
-  g.setColour(juce::Colours::black.withAlpha(0.5f));
-  g.fillEllipse(cabX - 6, floorY - 4, cabW + 16, 9.0f);
-  juce::Path side;
-  side.startNewSubPath(cab.getRight(), cab.getY());
-  side.lineTo(cab.getRight() + 7, cab.getY() - 6);
-  side.lineTo(cab.getRight() + 7, cab.getBottom() - 6);
-  side.lineTo(cab.getRight(), cab.getBottom());
-  side.closeSubPath();
-  g.setColour(col(0xff0e0f11));
-  g.fillPath(side);
-  juce::Path top;
-  top.startNewSubPath(cab.getX(), cab.getY());
-  top.lineTo(cab.getX() + 7, cab.getY() - 6);
-  top.lineTo(cab.getRight() + 7, cab.getY() - 6);
-  top.lineTo(cab.getRight(), cab.getY());
-  top.closeSubPath();
-  g.setColour(col(0xff26282d));
-  g.fillPath(top);
-
-  // Tolex cabinet body.
-  g.setColour(col(0xff141518));
-  g.fillRoundedRectangle(cab, 3.0f);
-  drawMetalTexture(g, cab.toNearestInt().reduced(1), kInkLight);
-
-  if (selVoice == 3) {  // DI: panel with XLR socket, no grille/mic
-    const auto c = cab.getCentre();
-    g.setColour(col(0xff2c2f36));
-    g.fillRoundedRectangle(cab.reduced(3), 5.0f);
-    g.setColour(kInkLight.withAlpha(0.4f));
-    g.drawRoundedRectangle(cab.reduced(3.5f), 5.0f, 1.2f);
-    g.setColour(col(0xff0c0d10));
-    g.fillEllipse(juce::Rectangle<float>(34, 34).withCentre({c.x - 16, c.y - 4}));
-    g.setColour(col(0xffc9c9cf));
-    g.drawEllipse(juce::Rectangle<float>(34, 34).withCentre({c.x - 16, c.y - 4}), 1.6f);
-    for (int i = 0; i < 3; ++i) {
-      const float a = juce::degreesToRadians(90.0f + i * 120.0f);
-      g.fillEllipse(c.x - 16 + std::cos(a) * 8 - 2.2f, c.y - 4 + std::sin(a) * 8 - 2.2f, 4.4f,
-                    4.4f);
-    }
+                                   (stage.getWidth() - 10) / 66.0f);
+  const float cabW = cabArt.wCm * pxPerCm;
+  const float cabH = cabArt.hCm * pxPerCm;
+  const auto cab = juce::Rectangle<float>{stage.getCentreX() - cabW * 0.5f, floorY - cabH,
+                                          cabW, cabH};
+  g.setColour(juce::Colours::black.withAlpha(0.55f));
+  g.fillEllipse(cab.getX() - 6, floorY - 4, cabW + 14, 9.0f);
+  const auto cabImg = loadArt(cabArt.art);
+  g.setOpacity(power_.boolValue() ? 1.0f : 0.5f);
+  g.drawImage(cabImg, cab);
+  g.setOpacity(1.0f);
+  if (selVoice == 4) {  // IR: file name plate
+    const juce::String irName = services_.backend.cabIrName();
+    auto plate = juce::Rectangle<float>{cab.getX() + 6, cab.getBottom() - 24, cabW - 12, 18};
+    g.setColour(col(0xff0c0d10).withAlpha(0.88f));
+    g.fillRoundedRectangle(plate, 4.0f);
     g.setColour(kInkLight);
-    g.setFont(Fonts::sans(16, true));
-    g.drawText("DI", juce::Rectangle<int>{(int)c.x + 8, (int)c.y - 16, 36, 24},
-               juce::Justification::centred, false);
-  } else {
-    const auto grille = cab.reduced(5.0f);
-    // Speakers behind the cloth.
-    g.setColour(col(0xff0b0b0d));
-    g.fillRect(grille);
-    const float cellW = grille.getWidth() / (float)spec.cols;
-    const float cellH = grille.getHeight() / (float)spec.rows;
-    const float r = juce::jmin(cellW, cellH) * 0.46f;
-    for (int row = 0; row < spec.rows; ++row)
-      for (int colI = 0; colI < spec.cols; ++colI) {
-        const juce::Point<float> c{grille.getX() + cellW * (colI + 0.5f),
-                                   grille.getY() + cellH * (row + 0.5f)};
-        g.setColour(col(0xff2a2b30));
-        g.fillEllipse(juce::Rectangle<float>(r * 2, r * 2).withCentre(c));
-        juce::ColourGradient cone(col(0xff4a4c54), c.x - r * 0.3f, c.y - r * 0.3f,
-                                  col(0xff0a0a0c), c.x + r, c.y + r, true);
-        g.setGradientFill(cone);
-        g.fillEllipse(juce::Rectangle<float>(r * 1.78f, r * 1.78f).withCentre(c));
-        juce::ColourGradient cap(col(0xff676a72), c.x - r * 0.15f, c.y - r * 0.15f,
-                                 col(0xff17181a), c.x + r * 0.4f, c.y + r * 0.4f, true);
-        g.setGradientFill(cap);
-        g.fillEllipse(juce::Rectangle<float>(r * 0.66f, r * 0.66f).withCentre(c));
-      }
-    if (spec.tweeter) {
-      const auto c = grille.getCentre();
-      g.setColour(col(0xff3c3e45));
-      g.fillEllipse(juce::Rectangle<float>(13, 13).withCentre(c));
-      g.setColour(col(0xff101114));
-      g.fillEllipse(juce::Rectangle<float>(7, 7).withCentre(c));
-    }
-    // Woven grille cloth over the speakers (voice colour, translucent
-    // so the cones stay visible, plus the weave).
-    g.setColour(col(spec.grille).withAlpha(0.62f));
-    g.fillRect(grille);
-    g.setColour(kInkLight.withAlpha(0.07f));
-    for (float x = grille.getX() + 2; x < grille.getRight() - 2; x += 3.5f)
-      g.fillRect(x, grille.getY() + 1, 1.1f, grille.getHeight() - 2);
-    g.setColour(juce::Colours::black.withAlpha(0.16f));
-    for (float y = grille.getY() + 2; y < grille.getBottom() - 2; y += 3.5f)
-      g.fillRect(grille.getX() + 1, y, grille.getWidth() - 2, 1.0f);
-    if (spec.piping) {
-      g.setColour(col(0xffe8e4da).withAlpha(0.9f));
-      g.drawRect(grille.reduced(2.5f), 1.6f);
-    }
-    g.setColour(kInkLight.withAlpha(0.3f));
-    g.drawRect(grille, 1.0f);
-    // Generic badge, top-left (no brand).
-    const auto badge = juce::Rectangle<float>{grille.getX() + 6, grille.getY() + 6, 17, 17};
-    g.setColour(col(0xfff2efe8));
-    g.fillRoundedRectangle(badge, 2.0f);
-    g.setColour(col(0xff141518));
-    for (float d : {12.0f, 8.0f, 4.0f})
-      g.drawEllipse(juce::Rectangle<float>(d, d).withCentre(badge.getCentre()), 1.4f);
-    if (selVoice == 4) {  // IR: file name plate on the grille
-      const juce::String irName = services_.backend.cabIrName();
-      auto plate = juce::Rectangle<float>{grille.getX() + 6, grille.getBottom() - 24,
-                                          grille.getWidth() - 12, 18};
-      g.setColour(col(0xff0c0d10).withAlpha(0.88f));
-      g.fillRoundedRectangle(plate, 4.0f);
-      g.setColour(kInkLight);
-      g.setFont(Fonts::mono(9));
-      g.drawText(irName.isEmpty() ? "sem IR" : irName, plate.toNearestInt().reduced(5, 0),
-                 juce::Justification::centred, true);
-    }
-    // Microphone in front; horizontal position follows the Mic knob.
-    const float micX = cab.getCentreX() + (micParam_.normalised() - 0.5f) * cabW * 0.72f;
-    const float micY = cab.getBottom() - cabH * 0.42f;
+    g.setFont(Fonts::mono(9));
+    g.drawText(irName.isEmpty() ? "sem IR" : irName, plate.toNearestInt().reduced(5, 0),
+               juce::Justification::centred, true);
+  }
+  if (selVoice != 3) {  // microphone in front, follows the Mic knob
+    const float micX = cab.getCentreX() + (micParam_.normalised() - 0.5f) * cabW * 0.66f;
+    const float micY = cab.getBottom() - cabH * 0.40f;
     juce::Path cablePath;
-    cablePath.startNewSubPath(micX, micY + 26);
-    cablePath.cubicTo(micX + 3, micY + 44, micX - 12, floorY - 16, micX - 18, floorY - 1);
-    g.setColour(juce::Colours::black.withAlpha(0.85f));
+    cablePath.startNewSubPath(micX, micY + 24);
+    cablePath.cubicTo(micX + 3, micY + 40, micX - 10, floorY - 14, micX - 16, floorY - 1);
+    g.setColour(juce::Colours::black.withAlpha(0.9f));
     g.strokePath(cablePath, juce::PathStrokeType(2.2f, juce::PathStrokeType::curved,
                                                  juce::PathStrokeType::rounded));
-    g.setColour(col(0xffb8ab94));  // condenser body
-    g.fillRoundedRectangle(micX - 5.5f, micY - 4, 11.0f, 30.0f, 5.0f);
-    g.setColour(col(0xff8d8271));  // capsule grille
+    g.setColour(juce::Colours::black.withAlpha(0.45f));
+    g.fillEllipse(micX - 6.5f, micY - 16, 15.0f, 46.0f);
+    juce::ColourGradient body(col(0xffcfc2ab), micX - 5.5f, micY, col(0xff8d8271),
+                              micX + 5.5f, micY, false);
+    g.setGradientFill(body);
+    g.fillRoundedRectangle(micX - 5.5f, micY - 4, 11.0f, 28.0f, 5.0f);
+    juce::ColourGradient capsule(col(0xffb7ab96), micX - 5.5f, micY - 18, col(0xff6f6657),
+                                 micX + 5.5f, micY - 18, false);
+    g.setGradientFill(capsule);
     g.fillRoundedRectangle(micX - 5.5f, micY - 18, 11.0f, 17.0f, 5.0f);
-    g.setColour(juce::Colours::black.withAlpha(0.25f));
+    g.setColour(juce::Colours::black.withAlpha(0.28f));
     for (int i = 0; i < 4; ++i)
       g.fillRect(micX - 4.5f, micY - 15 + i * 3.6f, 9.0f, 1.0f);
-    g.setColour(col(0xff2c2c30));  // shock-mount band
+    g.setColour(col(0xff2c2c30));
     g.fillRect(micX - 6.5f, micY + 8, 13.0f, 4.5f);
-    g.setColour(juce::Colours::white.withAlpha(0.35f));
-    g.fillRect(micX - 3.5f, micY - 16, 2.0f, 40.0f);
-  }
-  // Metal corner protectors.
-  g.setColour(col(0xffc9c9cf).withAlpha(0.85f));
-  for (auto corner : {cab.getTopLeft(), cab.getTopRight(), cab.getBottomLeft(),
-                      cab.getBottomRight()}) {
-    const float sx = corner.x == cab.getX() ? 1.0f : -1.0f;
-    const float sy = corner.y == cab.getY() ? 1.0f : -1.0f;
-    g.fillRect(corner.x + (sx > 0 ? 0.0f : -9.0f), corner.y + (sy > 0 ? 0.0f : -2.0f), 9.0f,
-               2.0f);
-    g.fillRect(corner.x + (sx > 0 ? 0.0f : -2.0f), corner.y + (sy > 0 ? 0.0f : -9.0f), 2.0f,
-               9.0f);
-  }
-  if (!power_.boolValue()) {  // bypassed: cabinet dimmed
-    g.setColour(col(0xff1d1f24).withAlpha(0.55f));
-    g.fillRoundedRectangle(cab.expanded(0, 2), 3.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.4f));
+    g.fillRect(micX - 3.5f, micY - 16, 2.0f, 38.0f);
   }
   if (irError_.isNotEmpty()) {
     g.setColour(col(0xffe06c5a));
@@ -950,31 +879,22 @@ void PedalboardView::CabBlock::paint(juce::Graphics& g) {
 
   // ---- controls column (right) ----
   g.setColour(col(0xfff5e8d5));
-  g.setFont(Fonts::sans(14, true));
-  g.drawText(juce::String("Caixa \u00b7 ") + voiceName,
+  g.setFont(Fonts::display(15));
+  g.drawText((juce::String("Caixa \u00b7 ") + voiceName).toUpperCase(),
              juce::Rectangle<int>{ctrlX, 6, getWidth() - ctrlX - 8, 20},
              juce::Justification::centredLeft, false);
-  g.setFont(Fonts::sans(10, true));
-  for (int i = 0; i < 6; ++i) {
-    auto rct = voiceButtons_[static_cast<size_t>(i)];
-    g.setColour(voiceIdx[i] == selVoice ? col(0xffc93a3a) : col(0xff33363e));
-    g.fillRoundedRectangle(rct.toFloat(), 5.0f);
-    g.setColour(kInkLight);
-    g.drawText(labels[i], rct, juce::Justification::centred, false);
-  }
-  g.setColour(col(0xff33363e));
-  g.fillRoundedRectangle(loadIrButton_.toFloat(), 5.0f);
-  g.setColour(kInkLight);
-  g.setFont(Fonts::sans(10, true));
-  g.drawText("Carregar IR", loadIrButton_, juce::Justification::centred, false);
+  for (int i = 0; i < 6; ++i)
+    drawMetalButton(g, voiceButtons_[static_cast<size_t>(i)], labels[i],
+                    voiceIdx[i] == selVoice, 10.5f);
+  drawMetalButton(g, loadIrButton_, "Carregar IR", false, 10.5f);
   drawFootswitch(g, footswitch_, power_.boolValue(), col(0xff37d67a));
 }
 void PedalboardView::CabBlock::resized() {
   const int ctrlX = getWidth() - 168;
   const int bw = 78;
   for (int i = 0; i < 6; ++i)
-    voiceButtons_[static_cast<size_t>(i)] = {ctrlX + (i % 2) * (bw + 6), 30 + (i / 2) * 23, bw,
-                                             20};
+    voiceButtons_[static_cast<size_t>(i)] = {ctrlX + (i % 2) * (bw + 6), 30 + (i / 2) * 24, bw,
+                                             21};
   mic_->setBounds(ctrlX + 8, 100, 54, 56);
   level_->setBounds(ctrlX + 72, 100, 54, 56);
   loadIrButton_ = {ctrlX, getHeight() - 26, 104, 20};
@@ -1141,22 +1061,29 @@ void PedalboardView::setPedalActive(int pedalId, bool active) {
 }
 
 void PedalboardView::layoutPedals(bool) {
-  // Chain row: active pedals at upright-pedal widths, scaled down
-  // together only when many are in the chain. Shelf: miniatures.
+  // Chain row (Matheus, phase 7 final): one row like the reference
+  // board -- every pedal the SAME height, tops and bases aligned,
+  // width from each enclosure's aspect, minimal breathing room.
+  // The whole row scales down together only when it would overflow.
   const auto order = currentOrder();
   const int mask = activeMask();
   std::vector<int> active, shelf;
   for (int pedal : order)
     (mask & (1 << pedal) ? active : shelf).push_back(pedal);
   auto chainArea = slots_[0];
-  const int gap = 12;
-  int natural = 0;
-  for (int id : active) natural += pedals_[static_cast<size_t>(id)]->naturalWidth();
-  const int avail = chainArea.getWidth() - gap * juce::jmax(0, (int)active.size() - 1);
-  const float scale = natural > avail && natural > 0 ? (float)avail / (float)natural : 1.0f;
+  const int gap = 8;
+  const float rowH = (float)juce::jmin(chainArea.getHeight(), 226);
+  auto widthAtRowH = [&](int id) {
+    auto& pedal = pedals_[static_cast<size_t>(id)];
+    return rowH * (float)pedal->naturalWidth() / (float)pedal->naturalHeight();
+  };
+  float natural = 0;
+  for (int id : active) natural += widthAtRowH(id);
+  const float avail = (float)(chainArea.getWidth() - gap * juce::jmax(0, (int)active.size() - 1));
+  const float scale = natural > avail && natural > 0 ? avail / natural : 1.0f;
+  const int h = juce::roundToInt(rowH * scale);
   int totalW = 0;
-  for (int id : active)
-    totalW += juce::roundToInt(pedals_[static_cast<size_t>(id)]->naturalWidth() * scale);
+  for (int id : active) totalW += juce::roundToInt(widthAtRowH(id) * scale);
   totalW += gap * juce::jmax(0, (int)active.size() - 1);
   int x = chainArea.getCentreX() - totalW / 2;
   for (int i = 0; i < bassboard::kCount; ++i)
@@ -1165,21 +1092,19 @@ void PedalboardView::layoutPedals(bool) {
     auto& pedal = pedals_[static_cast<size_t>(active[i])];
     pedal->setShelfMode(false);
     pedal->setVisible(true);
-    const int w = juce::roundToInt(pedal->naturalWidth() * scale);
-    const int h = juce::jmin(chainArea.getHeight(), pedal->naturalHeight());
+    const int w = juce::roundToInt(widthAtRowH(active[i]) * scale);
     juce::Rectangle<int> r{x, chainArea.getBottom() - h, w, h};
     slots_[static_cast<size_t>(i)] = r;
     pedal->setBounds(r);
     x += w + gap;
   }
-  // Shelf miniatures keep each artwork's aspect (wide synth/preamp
-  // stay wide and short, compacts narrow and tall).
+  // Shelf: same rule in miniature -- uniform height, aspect widths.
   std::vector<int> shelfWidths;
   int shelfTotal = gap * juce::jmax(0, (int)shelf.size() - 1);
   for (int pedalId : shelf) {
     auto& pedal = pedals_[static_cast<size_t>(pedalId)];
     const float aspect = (float)pedal->naturalWidth() / (float)pedal->naturalHeight();
-    const int w = juce::jlimit(44, 150, juce::roundToInt(shelfArea_.getHeight() * aspect));
+    const int w = juce::roundToInt(shelfArea_.getHeight() * aspect);
     shelfWidths.push_back(w);
     shelfTotal += w;
   }
@@ -1252,14 +1177,10 @@ void PedalboardView::pedalDropped(Pedal& pedal) {
 void PedalboardView::CaptureOverlay::paint(juce::Graphics& g) {
   g.fillAll(col(0xff1d1f24));  // opaque: board never shows through
   g.setColour(col(0xfff5e8d5));
-  g.setFont(Fonts::sans(15, true));
-  g.drawText("Captura", juce::Rectangle<int>{30, 10, 200, 30},
+  g.setFont(Fonts::display(16));
+  g.drawText("CAPTURA", juce::Rectangle<int>{30, 10, 200, 30},
              juce::Justification::centredLeft, false);
-  g.setColour(col(0xffc93a3a));
-  g.fillRoundedRectangle(closeButton().toFloat(), 6.0f);
-  g.setColour(kInkLight);
-  g.setFont(Fonts::sans(12, true));
-  g.drawText("Voltar a board", closeButton(), juce::Justification::centred, false);
+  drawMetalButton(g, closeButton(), "Voltar a board", true, 12.0f);
 }
 void PedalboardView::CaptureOverlay::mouseDown(const juce::MouseEvent& e) {
   if (closeButton().contains(e.getPosition()) && onClose)
@@ -1302,7 +1223,7 @@ void PedalboardView::paint(juce::Graphics& g) {
   g.setColour(col(0xff34373d));
   g.fillRect(0, shelfArea_.getY() - 22, getWidth(), 1);
   g.setColour(col(0xfff5e8d5).withAlpha(0.75f));
-  g.setFont(Fonts::sans(10, true));
+  g.setFont(Fonts::display(11));
   g.drawText("PRATELEIRA", juce::Rectangle<int>{28, shelfArea_.getY() - 19, 120, 14},
              juce::Justification::centredLeft, false);
   g.setFont(Fonts::sans(10));
@@ -1311,7 +1232,7 @@ void PedalboardView::paint(juce::Graphics& g) {
              juce::Rectangle<int>{118, shelfArea_.getY() - 19, 460, 14},
              juce::Justification::centredLeft, false);
   g.setColour(col(0xfff5e8d5).withAlpha(0.85f));
-  g.setFont(Fonts::sans(11, true));
+  g.setFont(Fonts::display(13));
   g.drawText("WORSHIP STATION", juce::Rectangle<int>{0, getHeight() - 16, getWidth(), 14},
              juce::Justification::centred, false);
 
@@ -1349,8 +1270,8 @@ void PedalboardView::paint(juce::Graphics& g) {
   for (int pedalId : order) {
     if ((mask & (1 << pedalId)) == 0) continue;
     auto bounds = pedals_[static_cast<size_t>(pedalId)]->getBounds();
-    cable(prev, {bounds.getX() + 4, bounds.getY() + 46});
-    prev = {bounds.getRight() - 4, bounds.getY() + 46};
+    cable(prev, {bounds.getX() + 4, chainCy});
+    prev = {bounds.getRight() - 4, chainCy};
   }
   cable(prev, {amp_.getX() + 36, amp_.getBottom() - 4});
   cable({amp_.getRight() - 4, amp_.getY() + 46}, {cab_.getX() + 4, cab_.getY() + 46});
@@ -1381,8 +1302,10 @@ void PedalboardView::resized() {
   shelfArea_ = inner.removeFromBottom(76);
   inner.removeFromBottom(24);  // shelf label strip
   auto chain = inner;
-  tuner_.setBounds(chain.removeFromLeft(128));
-  chain.removeFromLeft(12);
+  // Tuner joins the row at the same height, tops/bases aligned.
+  auto tunerArea = chain.removeFromLeft(128);
+  tuner_.setBounds(tunerArea.getX(), chain.getBottom() - 226, 128, 226);
+  chain.removeFromLeft(8);
   for (int slot = 0; slot < bassboard::kCount; ++slot)
     slots_[static_cast<size_t>(slot)] = chain;
   layoutPedals(false);
