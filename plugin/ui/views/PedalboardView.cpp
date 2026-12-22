@@ -355,31 +355,36 @@ struct PedalboardView::Pedal::ArtMap {
   uint32_t ledColour = 0xff37d67a;
   std::pair<float, float> foot2{0, 0};
   std::pair<float, float> led2{0, 0};
+  float knobFrac = 0;  // knob hit size as fraction of art width (0 = 38px)
 };
 const PedalboardView::Pedal::ArtMap& PedalboardView::Pedal::artMap() const {
   using namespace UiBinaryData;
   static const ArtMap comp{{compressor_png, compressor_pngSize, .240f, .135f, .775f, .850f},
                            {{.333f, .352f}, {.500f, .351f}, {.667f, .350f}, {.417f, .476f}, {.587f, .475f}},
                            {}, 0, 0, juce::Colours::white, {.504f, .695f}, {.344f, .610f}, 0xff3a8fd9, {}, {}};
-  static const ArtMap oct{{suboitava_png, suboitava_pngSize, .245f, .115f, .805f, .825f},
-                          {{.333f, .294f}, {.445f, .289f}, {.555f, .284f}, {.666f, .279f}},
-                          {}, 0, 0, juce::Colours::white, {.545f, .618f}, {.666f, .405f}, 0xffd93a2a, {}, {}};
-  // Phase 7: Bass Synth redrawn in the original's format (white
-  // border, VOICE MIX / FILTER SWEEP sections, green graphics).
-  static const ArtMap synth{{basssynth_png, basssynth_pngSize, .040f, .040f, .960f, .955f},
+  // Phase 8: Sub Oitava straight-on v3 (brown, Direct/Oct 1/Control/
+  // Mode, red LED right, rubber treadle). Positions measured on the
+  // v3 source image.
+  static const ArtMap oct{{suboitava_png, suboitava_pngSize, .258f, .122f, .744f, .912f},
+                          {{.336f, .286f}, {.447f, .287f}, {.558f, .288f}, {.668f, .288f}},
+                          {}, 0, 0, juce::Colours::white, {.503f, .622f}, {.657f, .417f}, 0xffd93a2a, {}, {}, .30f};
+  // Phase 8: Bass Synth straight-on v3 (white border, VOICE MIX /
+  // FILTER SWEEP, 10 sliders, green graphics, LED + footswitch).
+  static const ArtMap synth{{basssynth_png, basssynth_pngSize, .005f, .004f, .998f, .994f},
                             {},
-                            {.178f, .263f, .347f, .428f, .508f, .587f, .663f, .737f, .809f, .882f},
-                            .205f, .490f, juce::Colours::white, {.552f, .795f}, {.547f, .640f}, 0xffd93a2a, {}, {}};
-  static const ArtMap drive{{empurrao_png, empurrao_pngSize, .110f, .060f, .890f, .975f},
-                            {{.30f, .28f}, {.50f, .27f}, {.71f, .26f}},
-                            {}, 0, 0, juce::Colours::white, {.52f, .65f}, {.73f, .42f}, 0xffd93a2a, {}, {}};
-  // Phase 7: Tom Forte redrawn in the original's format (knob arc
-  // Gain/Treble/Bass/Mid Freq/Mid Level/Master, script, nameplate).
-  // Knob order: Gain, Bass, MidFreq, Mid, Treble, Master.
-  static const ArtMap pre{{tomforte_png, tomforte_pngSize, .035f, .035f, .935f, .885f},
-                          {{.235f, .350f}, {.545f, .250f}, {.385f, .415f}, {.575f, .405f}, {.360f, .255f}, {.725f, .315f}},
-                          {}, 0, 0, juce::Colours::white, {.305f, .600f}, {.255f, .135f}, 0xff3a8fd9,
-                          {.715f, .575f}, {.480f, .445f}};
+                            {.125f, .214f, .300f, .387f, .474f, .560f, .645f, .730f, .814f, .898f},
+                            .210f, .480f, juce::Colours::white, {.517f, .862f}, {.514f, .671f}, 0xffd93a2a, {}, {}};
+  // Phase 8: Empurrao straight-on v3 (yellow, Gain/Boost/Limiter).
+  static const ArtMap drive{{empurrao_png, empurrao_pngSize, .168f, .078f, .832f, .897f},
+                            {{.303f, .319f}, {.502f, .318f}, {.700f, .319f}},
+                            {}, 0, 0, juce::Colours::white, {.494f, .742f}, {.700f, .489f}, 0xffd93a2a, {}, {}, .30f};
+  // Phase 8: Tom Forte straight-on v3 (knob arc Gain/Treble/Bass/
+  // Mid Freq/Mid Level/Master, script, nameplate, Engage blue LED,
+  // AGS red LED). Knob order: Gain, Bass, MidFreq, Mid, Treble, Master.
+  static const ArtMap pre{{tomforte_png, tomforte_pngSize, .020f, .018f, .973f, .985f},
+                          {{.194f, .375f}, {.619f, .275f}, {.379f, .474f}, {.622f, .474f}, {.379f, .278f}, {.809f, .375f}},
+                          {}, 0, 0, juce::Colours::white, {.252f, .702f}, {.259f, .111f}, 0xff3a8fd9,
+                          {.752f, .704f}, {.499f, .514f}, .20f};
   static const ArtMap eq{{equalizador_png, equalizador_pngSize, .185f, .115f, .815f, .935f},
                          {},
                          {.262f, .331f, .399f, .467f, .535f, .602f, .669f, .737f},
@@ -443,31 +448,23 @@ PedalboardView::Pedal::~Pedal() {
     deck_->close();
 }
 int PedalboardView::Pedal::naturalWidth() const {
-  // Phase 6: sizes follow the artwork aspect (each enclosure's real
-  // shape): tall compacts, wide synth/preamp rectangles, square RAT.
+  // Phase 8: width is the cropped artwork's own aspect at the 226px
+  // row height, so the art fills its bounds exactly (no letterbox,
+  // no spill into the neighbour): comp 307/512, oct 252/512,
+  // synth 512/489, drive 331/512, pre 431/512, eq 315/512,
+  // rat 367/512 -- each times 226.
   switch (style_) {
-    case PedalStyle::ehxSynth: return 238;
-    case PedalStyle::toneHammer: return 200;
-    case PedalStyle::ratBlack: return 135;
-    case PedalStyle::graphicEq: return 130;
-    case PedalStyle::bassX: return 143;
-    case PedalStyle::mxrComp: return 135;
-    case PedalStyle::bossCompact: return 143;
+    case PedalStyle::ehxSynth: return 237;
+    case PedalStyle::toneHammer: return 190;
+    case PedalStyle::ratBlack: return 162;
+    case PedalStyle::graphicEq: return 139;
+    case PedalStyle::bassX: return 146;
+    case PedalStyle::mxrComp: return 136;
+    case PedalStyle::bossCompact: return 111;
   }
   return 140;
 }
-int PedalboardView::Pedal::naturalHeight() const {
-  switch (style_) {
-    case PedalStyle::mxrComp:
-    case PedalStyle::bossCompact: return 226;
-    case PedalStyle::graphicEq: return 212;
-    case PedalStyle::bassX: return 208;
-    case PedalStyle::ehxSynth: return 238;
-    case PedalStyle::toneHammer: return 226;
-    case PedalStyle::ratBlack: return 188;
-  }
-  return 210;
-}
+int PedalboardView::Pedal::naturalHeight() const { return 226; }
 void PedalboardView::Pedal::setShelfMode(bool shelf) {
   inShelf = shelf;
   for (auto& k : knobs_) k->setVisible(!shelf);
@@ -502,10 +499,10 @@ void PedalboardView::Pedal::paint(juce::Graphics& g) {
   if (secondSwitch_ != nullptr) {
     const bool armed = secondSwitch_->boolValue();
     drawLedOverlay(g, artPoint(fit, map.art, map.led2.first, map.led2.second), armed && on,
-                   col(0xfff08a24));
-    if (armed && !on)  // armed but preamp off: dim amber
+                   col(0xffd93a2a));
+    if (armed && !on)  // armed but preamp off: dim red
       drawLedOverlay(g, artPoint(fit, map.art, map.led2.first, map.led2.second), false,
-                     col(0xfff08a24));
+                     col(0xffd93a2a));
   }
 }
 void PedalboardView::Pedal::resized() {
@@ -515,24 +512,32 @@ void PedalboardView::Pedal::resized() {
     const auto c = artPoint(fit, map.art, pt.first, pt.second);
     return juce::Rectangle<int>(size, size).withCentre(c);
   };
+  // Phase 8: control hit areas scale with the pedal, so when the
+  // row shrinks (many pedals) no knob/slider/footswitch spills
+  // into the neighbouring pedal.
+  const float pedalScale = juce::jmin(1.0f, fit.getHeight() / 226.0f);
+  const int footSize = juce::jmax(24, juce::roundToInt(40 * pedalScale));
   if (style_ == PedalStyle::bossCompact) {
-    // Rubber treadle area of the artwork is the switch.
-    const auto tl = artPoint(fit, map.art, 0.27f, 0.46f);
-    const auto br = artPoint(fit, map.art, 0.80f, 0.76f);
+    // Rubber treadle area of the v3 artwork is the switch.
+    const auto tl = artPoint(fit, map.art, 0.285f, 0.475f);
+    const auto br = artPoint(fit, map.art, 0.720f, 0.768f);
     footswitch_ = {tl, br};
   } else {
-    footswitch_ = hit(map.foot, 40);
+    footswitch_ = hit(map.foot, footSize);
   }
-  secondFootswitch_ = secondSwitch_ != nullptr ? hit(map.foot2, 40) : juce::Rectangle<int>{};
+  secondFootswitch_ = secondSwitch_ != nullptr ? hit(map.foot2, footSize) : juce::Rectangle<int>{};
+  const int knobSize = map.knobFrac > 0
+                           ? juce::jlimit(24, 38, juce::roundToInt(fit.getWidth() * map.knobFrac))
+                           : juce::jmax(24, juce::roundToInt(38 * pedalScale));
   for (size_t i = 0; i < knobs_.size() && i < map.knobs.size(); ++i) {
     knobs_[i]->setOverlay(true);
-    knobs_[i]->setBounds(hit(map.knobs[i], 38));
+    knobs_[i]->setBounds(hit(map.knobs[i], knobSize));
   }
   for (size_t i = 0; i < sliders_.size() && i < map.sliderX.size(); ++i) {
     sliders_[i]->setOverlay(true, map.sliderCap);
     const auto top = artPoint(fit, map.art, map.sliderX[i], map.sliderTop);
     const auto bottom = artPoint(fit, map.art, map.sliderX[i], map.sliderBottom);
-    const int w = style_ == PedalStyle::graphicEq ? 16 : 26;
+    const int w = juce::jmax(12, juce::roundToInt((style_ == PedalStyle::graphicEq ? 14 : 20) * pedalScale));
     sliders_[i]->setBounds(top.x - w / 2, top.y - 6, w, bottom.y - top.y + 12);
   }
 }
@@ -807,7 +812,10 @@ void PedalboardView::CabBlock::paint(juce::Graphics& g) {
   // voice at its own format/relative size, base-aligned; microphone
   // drawn in code in front, following the Mic knob (DI: no mic).
   const int ctrlX = getWidth() - 168;
-  const auto stage = juce::Rectangle<int>{8, 8, ctrlX - 18, getHeight() - 16};
+  // Phase 8: the stage stops 28px short of the button column, so
+  // the cabinet art never touches the buttons (preview v3 gap,
+  // adapted to this block's scale), whatever the voice.
+  const auto stage = juce::Rectangle<int>{8, 8, ctrlX - 36, getHeight() - 16};
   const float floorY = (float)stage.getBottom() - 4.0f;
   g.setColour(kInkLight.withAlpha(0.14f));
   g.fillRect((float)stage.getX(), floorY, (float)stage.getWidth(), 1.2f);
@@ -879,7 +887,7 @@ void PedalboardView::CabBlock::paint(juce::Graphics& g) {
 
   // ---- controls column (right) ----
   g.setColour(col(0xfff5e8d5));
-  g.setFont(Fonts::display(15));
+  g.setFont(Fonts::display(13));
   g.drawText((juce::String("Caixa \u00b7 ") + voiceName).toUpperCase(),
              juce::Rectangle<int>{ctrlX, 6, getWidth() - ctrlX - 8, 20},
              juce::Justification::centredLeft, false);
@@ -1071,7 +1079,11 @@ void PedalboardView::layoutPedals(bool) {
   for (int pedal : order)
     (mask & (1 << pedal) ? active : shelf).push_back(pedal);
   auto chainArea = slots_[0];
-  const int gap = 8;
+  // Phase 8: real breathing room between pedals (Matheus: the Tom
+  // Forte was eating the Compressor). Widths are truncated, never
+  // rounded up, so the row total can never exceed the area and no
+  // pedal invades its neighbour at any chain length.
+  const int gap = 18;
   const float rowH = (float)juce::jmin(chainArea.getHeight(), 226);
   auto widthAtRowH = [&](int id) {
     auto& pedal = pedals_[static_cast<size_t>(id)];
@@ -1083,28 +1095,44 @@ void PedalboardView::layoutPedals(bool) {
   const float scale = natural > avail && natural > 0 ? avail / natural : 1.0f;
   const int h = juce::roundToInt(rowH * scale);
   int totalW = 0;
-  for (int id : active) totalW += juce::roundToInt(widthAtRowH(id) * scale);
+  for (int id : active) totalW += (int)(widthAtRowH(id) * scale);
   totalW += gap * juce::jmax(0, (int)active.size() - 1);
-  int x = chainArea.getCentreX() - totalW / 2;
+  // Phase 8: row starts right after the tuner (18px gap, as in the
+  // approved preview) instead of floating centred away from it.
+  int x = chainArea.getX();
   for (int i = 0; i < bassboard::kCount; ++i)
     slots_[static_cast<size_t>(i)] = {};
   for (size_t i = 0; i < active.size(); ++i) {
     auto& pedal = pedals_[static_cast<size_t>(active[i])];
     pedal->setShelfMode(false);
     pedal->setVisible(true);
-    const int w = juce::roundToInt(widthAtRowH(active[i]) * scale);
+    const int w = (int)(widthAtRowH(active[i]) * scale);
     juce::Rectangle<int> r{x, chainArea.getBottom() - h, w, h};
     slots_[static_cast<size_t>(i)] = r;
     pedal->setBounds(r);
     x += w + gap;
   }
-  // Shelf: same rule in miniature -- uniform height, aspect widths.
+  // Shelf: same rule in miniature -- uniform height, aspect widths,
+  // 14px breathing room, and (phase 8) the whole shelf scales down
+  // together if it would overflow, base-aligned like the chain.
+  const int shelfGap = 14;
+  float shelfNatural = 0;
+  for (int pedalId : shelf) {
+    auto& pedal = pedals_[static_cast<size_t>(pedalId)];
+    shelfNatural += shelfArea_.getHeight() * (float)pedal->naturalWidth() /
+                    (float)pedal->naturalHeight();
+  }
+  const float shelfAvail =
+      (float)(shelfArea_.getWidth() - shelfGap * juce::jmax(0, (int)shelf.size() - 1));
+  const float shelfScale =
+      shelfNatural > shelfAvail && shelfNatural > 0 ? shelfAvail / shelfNatural : 1.0f;
+  const int shelfH = juce::roundToInt(shelfArea_.getHeight() * shelfScale);
   std::vector<int> shelfWidths;
-  int shelfTotal = gap * juce::jmax(0, (int)shelf.size() - 1);
+  int shelfTotal = shelfGap * juce::jmax(0, (int)shelf.size() - 1);
   for (int pedalId : shelf) {
     auto& pedal = pedals_[static_cast<size_t>(pedalId)];
     const float aspect = (float)pedal->naturalWidth() / (float)pedal->naturalHeight();
-    const int w = juce::roundToInt(shelfArea_.getHeight() * aspect);
+    const int w = (int)(shelfArea_.getHeight() * aspect * shelfScale);
     shelfWidths.push_back(w);
     shelfTotal += w;
   }
@@ -1113,8 +1141,8 @@ void PedalboardView::layoutPedals(bool) {
     auto& pedal = pedals_[static_cast<size_t>(shelf[i])];
     pedal->setShelfMode(true);
     pedal->setVisible(true);
-    pedal->setBounds(sx, shelfArea_.getY(), shelfWidths[i], shelfArea_.getHeight());
-    sx += shelfWidths[i] + gap;
+    pedal->setBounds(sx, shelfArea_.getBottom() - shelfH, shelfWidths[i], shelfH);
+    sx += shelfWidths[i] + shelfGap;
   }
 }
 
@@ -1303,9 +1331,10 @@ void PedalboardView::resized() {
   inner.removeFromBottom(24);  // shelf label strip
   auto chain = inner;
   // Tuner joins the row at the same height, tops/bases aligned.
-  auto tunerArea = chain.removeFromLeft(128);
-  tuner_.setBounds(tunerArea.getX(), chain.getBottom() - 226, 128, 226);
-  chain.removeFromLeft(8);
+  // 135 = tuner art aspect (306/512) at the 226px row height.
+  auto tunerArea = chain.removeFromLeft(135);
+  tuner_.setBounds(tunerArea.getX(), chain.getBottom() - 226, 135, 226);
+  chain.removeFromLeft(18);
   for (int slot = 0; slot < bassboard::kCount; ++slot)
     slots_[static_cast<size_t>(slot)] = chain;
   layoutPedals(false);
